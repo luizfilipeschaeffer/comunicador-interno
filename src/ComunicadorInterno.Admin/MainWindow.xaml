@@ -33,11 +33,17 @@
 
         <!-- Main -->
         <DockPanel Grid.Row="0" Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Margin="0,0,12,0"/>
-                <Button Content="Minimizar" Padding="12,6" Click="Minimize_Click" Margin="0,0,8,0"/>
-                <CheckBox x:Name="AutostartCheck" Content="Iniciar com Windows" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}" Checked="Autostart_Changed" Unchecked="Autostart_Changed"/>
-            </StackPanel>
+            <Button DockPanel.Dock="Right"
+                    Width="36" Height="36"
+                    ToolTip="Configurações"
+                    Click="Settings_Click"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    VerticalAlignment="Top">
+                <TextBlock Text="⚙" FontSize="20" Foreground="{StaticResource MutedBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Button>
             <StackPanel>
                 <TextBlock x:Name="HelloText" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
                 <TextBlock Text="Clique em um colaborador para enviar uma mensagem" Foreground="{StaticResource MutedBrush}"/>

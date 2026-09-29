@@ -58,15 +58,15 @@ Pasta final:
 
 ```
 ComunicadorInterno/
-  Admin/ComunicadorInterno.Admin.exe
-  Client/ComunicadorInterno.Client.exe
+  Admin/ComunicadorInterno.Admin.exe    (arquivo único)
+  Client/ComunicadorInterno.Client.exe  (arquivo único)
 ```
 
 ```powershell
 .\publish.ps1
 ```
 
-Requer [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+**Admin** e **Cliente** são `PublishSingleFile` + self-contained: basta copiar o `.exe`; na execução o runtime extrai o restante. Não precisa instalar .NET.
 
 ### Primeira execução
 

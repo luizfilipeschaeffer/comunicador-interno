@@ -20,6 +20,14 @@
     <AssemblyTitle>Comunicador Interno — Cliente</AssemblyTitle>
     <RootNamespace>ComunicadorInterno.Client</RootNamespace>
     <AssemblyName>ComunicadorInterno.Client</AssemblyName>
+    <!-- Distribuição: um único .exe que extrai dependências ao executar -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
 </Project>

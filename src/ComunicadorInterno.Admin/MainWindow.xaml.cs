@@ -22,13 +22,14 @@ public partial class MainWindow : Window
     private readonly Dictionary<int, PersonCardVm> _people = new();
     private Forms.NotifyIcon? _tray;
     private bool _reallyExit;
+    private string _connectionStatus = "desconectado";
+    private SettingsWindow? _settingsWindow;
 
     public MainWindow()
     {
         InitializeComponent();
         _identity = LocalStore.Load(AppName);
         SectorList.ItemsSource = _sectors;
-        AutostartCheck.IsChecked = _identity.StartWithWindows;
         StartWithWindowsCheck.IsChecked = _identity.StartWithWindows;
 
         InitTray();
@@ -40,7 +41,11 @@ public partial class MainWindow : Window
         _hub.PersonUpserted += OnPersonUpserted;
         _hub.PresenceChanged += OnPresence;
         _hub.PeopleSnapshot += OnSnapshot;
-        _hub.ConnectionStateChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
+        _hub.ConnectionStateChanged += s => Dispatcher.Invoke(() =>
+        {
+            _connectionStatus = s;
+            _settingsWindow?.SetConnectionStatus(s);
+        });
 
         Loaded += async (_, _) => await BootstrapAsync();
     }
@@ -147,7 +152,6 @@ public partial class MainWindow : Window
             _identity.StartWithWindows = StartWithWindowsCheck.IsChecked == true;
             LocalStore.Save(AppName, _identity);
             ApplyAutostart(_identity.StartWithWindows);
-            AutostartCheck.IsChecked = _identity.StartWithWindows;
 
             HelloText.Text = $"Olá, {me.FullName}";
             SetupPanel.Visibility = Visibility.Collapsed;
@@ -325,10 +329,20 @@ public partial class MainWindow : Window
 
     private void RestoreFromTray() => BringToFront();
 
-    private void Minimize_Click(object sender, RoutedEventArgs e)
+    private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        WindowState = WindowState.Minimized;
-        Hide();
+        if (_settingsWindow is { IsVisible: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_identity, AppName, _connectionStatus, ApplyAutostart)
+        {
+            Owner = this
+        };
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.ShowDialog();
     }
 
     private void Window_StateChanged(object? sender, EventArgs e)
@@ -343,14 +357,6 @@ public partial class MainWindow : Window
             return;
         e.Cancel = true;
         Hide();
-    }
-
-    private void Autostart_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        _identity.StartWithWindows = AutostartCheck.IsChecked == true;
-        LocalStore.Save(AppName, _identity);
-        ApplyAutostart(_identity.StartWithWindows);
     }
 
     private static void ApplyAutostart(bool enabled)
