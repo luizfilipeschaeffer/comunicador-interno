@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+**/.vs/
+.git/
+data/
+*.md
+src/ComunicadorInterno.Admin/
+src/ComunicadorInterno.Client/

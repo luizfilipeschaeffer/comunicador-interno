@@ -1,0 +1,16 @@
+{
+  "profiles": {
+    "ComunicadorInterno.Server": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://0.0.0.0:5050",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "COMUNICADOR_ADVERTISE_URL": "http://127.0.0.1:5050",
+        "COMUNICADOR_DISPLAY_NAME": "Comunicador Interno",
+        "COMUNICADOR_INSTANCE_ID": "local-dev"
+      }
+    }
+  }
+}

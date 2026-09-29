@@ -1,0 +1,446 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using ComunicadorInterno.Shared;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
+
+namespace ComunicadorInterno.Admin;
+
+public partial class MainWindow : Window
+{
+    private const string AppName = "Admin";
+    private const string TaskName = "ComunicadorInternoAdmin";
+
+    private readonly LocalIdentity _identity;
+    private readonly HubClient _hub = new();
+    private readonly LanDiscoveryListener _discovery = new();
+    private readonly ObservableCollection<SectorGroupVm> _sectors = [];
+    private readonly Dictionary<int, PersonCardVm> _people = new();
+    private Forms.NotifyIcon? _tray;
+    private bool _reallyExit;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _identity = LocalStore.Load(AppName);
+        SectorList.ItemsSource = _sectors;
+        AutostartCheck.IsChecked = _identity.StartWithWindows;
+        StartWithWindowsCheck.IsChecked = _identity.StartWithWindows;
+
+        InitTray();
+        _discovery.ServersChanged += OnServersChanged;
+        OnServersChanged(_discovery.CurrentServers);
+
+        _hub.IncomingCall += OnIncomingCall;
+        _hub.CallStatusChanged += OnCallStatus;
+        _hub.PersonUpserted += OnPersonUpserted;
+        _hub.PresenceChanged += OnPresence;
+        _hub.PeopleSnapshot += OnSnapshot;
+        _hub.ConnectionStateChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
+
+        Loaded += async (_, _) => await BootstrapAsync();
+    }
+
+    private async Task BootstrapAsync()
+    {
+        ApplyAutostart(_identity.StartWithWindows);
+
+        if (_identity.PersonId is null || string.IsNullOrWhiteSpace(_identity.FullName))
+        {
+            SetupPanel.Visibility = Visibility.Visible;
+            return;
+        }
+
+        SetupPanel.Visibility = Visibility.Collapsed;
+        HelloText.Text = $"Olá, {_identity.FullName}";
+        WindowState = WindowState.Minimized;
+        Hide();
+
+        var url = await ResolveServerUrlAsync();
+        if (url is null)
+        {
+            SetupStatus.Text = "Servidor não encontrado na LAN.";
+            SetupPanel.Visibility = Visibility.Visible;
+            Show();
+            WindowState = WindowState.Normal;
+            return;
+        }
+
+        try
+        {
+            await _hub.ConnectAsync(url);
+            await _hub.JoinAsync(_identity.PersonId.Value);
+            // Refresh Me via re-register to sync sector/name
+            var me = await _hub.RegisterAsync(new RegisterPersonRequest(
+                _identity.MachineId, _identity.FullName!, AppConstants.AdminSectorName, true));
+            _identity.PersonId = me.Id;
+            LocalStore.Save(AppName, _identity);
+        }
+        catch (Exception ex)
+        {
+            SetupStatus.Text = "Falha ao conectar: " + ex.Message;
+            SetupPanel.Visibility = Visibility.Visible;
+            Show();
+            WindowState = WindowState.Normal;
+        }
+    }
+
+    private async Task<string?> ResolveServerUrlAsync()
+    {
+        var url = await ServerLocator.ResolveAsync(_discovery, _identity);
+        if (url is not null)
+            LocalStore.Save(AppName, _identity);
+        return url;
+    }
+
+    private void OnServersChanged(IReadOnlyList<DiscoveryPacket> servers)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            ServerCombo.ItemsSource = servers.Select(s => $"{s.DisplayName} ({s.HttpBaseUrl})").ToList();
+            if (servers.Count > 0 && ServerCombo.SelectedIndex < 0)
+                ServerCombo.SelectedIndex = 0;
+            SetupStatus.Text = servers.Count == 0
+                ? "Procurando servidor na rede..."
+                : $"{servers.Count} servidor(es) encontrado(s).";
+        });
+    }
+
+    private async void Register_Click(object sender, RoutedEventArgs e)
+    {
+        var name = NameBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            SetupStatus.Text = "Informe o nome completo.";
+            return;
+        }
+
+        var url = await ResolveServerUrlAsync();
+        if (url is null && ServerCombo.SelectedItem is string selected)
+        {
+            var start = selected.LastIndexOf('(');
+            var end = selected.LastIndexOf(')');
+            if (start >= 0 && end > start)
+                url = selected[(start + 1)..end];
+        }
+
+        if (url is null)
+        {
+            SetupStatus.Text = "Nenhum servidor disponível.";
+            return;
+        }
+
+        try
+        {
+            SetupStatus.Text = "Conectando...";
+            await _hub.ConnectAsync(url);
+            var me = await _hub.RegisterAsync(new RegisterPersonRequest(
+                _identity.MachineId, name, AppConstants.AdminSectorName, true));
+
+            _identity.FullName = me.FullName;
+            _identity.SectorName = me.SectorName;
+            _identity.PersonId = me.Id;
+            _identity.StartWithWindows = StartWithWindowsCheck.IsChecked == true;
+            LocalStore.Save(AppName, _identity);
+            ApplyAutostart(_identity.StartWithWindows);
+            AutostartCheck.IsChecked = _identity.StartWithWindows;
+
+            HelloText.Text = $"Olá, {me.FullName}";
+            SetupPanel.Visibility = Visibility.Collapsed;
+            WindowState = WindowState.Minimized;
+            Hide();
+        }
+        catch (Exception ex)
+        {
+            SetupStatus.Text = ex.Message;
+        }
+    }
+
+    private void OnSnapshot(IReadOnlyList<PersonDto> people) =>
+        Dispatcher.Invoke(() => Rebuild(people));
+
+    private void OnPersonUpserted(PersonDto person) =>
+        Dispatcher.Invoke(() => UpsertPerson(person));
+
+    private void OnPresence(int personId, bool online) =>
+        Dispatcher.Invoke(() =>
+        {
+            if (_people.TryGetValue(personId, out var card))
+                card.IsOnline = online;
+        });
+
+    private void OnCallStatus(CallStatusDto status) =>
+        Dispatcher.Invoke(() =>
+        {
+            if (_people.TryGetValue(status.ToPersonId, out var card))
+                card.StatusLabel = status.Status switch
+                {
+                    "sent" => "Enviada...",
+                    "delivered" => "Entregue",
+                    "seen" => "Vista",
+                    "offline" => "Offline",
+                    _ => status.Status
+                };
+        });
+
+    private void OnIncomingCall(CallEventDto call) =>
+        Dispatcher.Invoke(() =>
+        {
+            var overlay = new CallOverlayWindow(call);
+            overlay.Show();
+            overlay.Activate();
+            _ = _hub.AckCallAsync(call.CallId, seen: false);
+            overlay.Closed += async (_, _) =>
+            {
+                try { await _hub.AckCallAsync(call.CallId, seen: true); }
+                catch { /* ignore */ }
+            };
+        });
+
+    private void Rebuild(IReadOnlyList<PersonDto> people)
+    {
+        _people.Clear();
+        _sectors.Clear();
+        foreach (var group in people
+                     .OrderBy(p => p.IsAdmin ? 0 : 1)
+                     .ThenBy(p => p.SectorName)
+                     .GroupBy(p => new { p.SectorId, p.SectorName }))
+        {
+            var sectorVm = new SectorGroupVm(group.Key.SectorName);
+            foreach (var p in group.OrderBy(x => x.FullName))
+            {
+                var card = new PersonCardVm(p);
+                _people[p.Id] = card;
+                sectorVm.People.Add(card);
+            }
+            _sectors.Add(sectorVm);
+        }
+    }
+
+    private void UpsertPerson(PersonDto person)
+    {
+        if (_people.TryGetValue(person.Id, out var existing))
+        {
+            existing.Update(person);
+            // sector change: rebuild simply
+            if (!string.Equals(existing.SectorName, person.SectorName, StringComparison.Ordinal))
+                Rebuild(_people.Values.Select(v => v.ToDto()).Append(person).GroupBy(p => p.Id).Select(g => g.Last()).ToList());
+            return;
+        }
+
+        var sector = _sectors.FirstOrDefault(s => s.Name == person.SectorName);
+        if (sector is null)
+        {
+            sector = new SectorGroupVm(person.SectorName);
+            var insertAt = person.IsAdmin ? 0 : _sectors.Count;
+            _sectors.Insert(Math.Min(insertAt, _sectors.Count), sector);
+        }
+
+        var card = new PersonCardVm(person);
+        _people[person.Id] = card;
+        var idx = sector.People.ToList().FindIndex(p => string.Compare(p.FullName, person.FullName, StringComparison.OrdinalIgnoreCase) > 0);
+        if (idx < 0) sector.People.Add(card);
+        else sector.People.Insert(idx, card);
+    }
+
+    private async void PersonCard_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: PersonCardVm card })
+            return;
+        if (_identity.PersonId is null)
+            return;
+        if (card.Id == _identity.PersonId)
+        {
+            System.Windows.MessageBox.Show("Não é possível enviar mensagem para si mesmo.", "Comunicador Interno — Admin");
+            return;
+        }
+
+        IReadOnlyList<MessageTemplateDto> templates;
+        try { templates = await _hub.GetTemplatesAsync(); }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(ex.Message);
+            return;
+        }
+
+        var dialog = new SendMessageDialog(card.FullName, templates) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedTemplate is null)
+            return;
+
+        try
+        {
+            card.StatusLabel = "Enviando...";
+            await _hub.SendCallAsync(new SendCallRequest(
+                _identity.PersonId.Value, card.Id, dialog.SelectedTemplate.Id, null));
+        }
+        catch (Exception ex)
+        {
+            card.StatusLabel = "Erro";
+            System.Windows.MessageBox.Show(ex.Message, "Falha ao enviar");
+        }
+    }
+
+    private void InitTray()
+    {
+        _tray = new Forms.NotifyIcon
+        {
+            Text = "Comunicador Interno — Admin",
+            Visible = true,
+            Icon = LoadAppIcon()
+        };
+        _tray.DoubleClick += (_, _) => RestoreFromTray();
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Abrir", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Sair", null, (_, _) =>
+        {
+            _reallyExit = true;
+            Close();
+        });
+        _tray.ContextMenuStrip = menu;
+    }
+
+    private static Drawing.Icon LoadAppIcon()
+    {
+        var exe = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(exe))
+        {
+            try { return Drawing.Icon.ExtractAssociatedIcon(exe) ?? Drawing.SystemIcons.Application; }
+            catch { /* fall through */ }
+        }
+        return Drawing.SystemIcons.Application;
+    }
+
+    public void BringToFront()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+
+    private void RestoreFromTray() => BringToFront();
+
+    private void Minimize_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+        Hide();
+    }
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+            Hide();
+    }
+
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_reallyExit)
+            return;
+        e.Cancel = true;
+        Hide();
+    }
+
+    private void Autostart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _identity.StartWithWindows = AutostartCheck.IsChecked == true;
+        LocalStore.Save(AppName, _identity);
+        ApplyAutostart(_identity.StartWithWindows);
+    }
+
+    private static void ApplyAutostart(bool enabled)
+    {
+        var exe = Environment.ProcessPath ?? System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+        if (exe is not null)
+            AutostartHelper.SetEnabled(TaskName, exe, enabled);
+    }
+
+    protected override async void OnClosed(EventArgs e)
+    {
+        _discovery.Dispose();
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+        }
+        await _hub.DisposeAsync();
+        base.OnClosed(e);
+    }
+}
+
+public sealed class SectorGroupVm(string name)
+{
+    public string Name { get; } = name;
+    public ObservableCollection<PersonCardVm> People { get; } = [];
+}
+
+public sealed class PersonCardVm : INotifyPropertyChanged
+{
+    private bool _isOnline;
+    private string _statusLabel;
+    private string _fullName;
+    private string _sectorName;
+    private bool _isAdmin;
+    private string _machineId;
+
+    public PersonCardVm(PersonDto dto)
+    {
+        Id = dto.Id;
+        _fullName = dto.FullName;
+        _sectorName = dto.SectorName;
+        _isAdmin = dto.IsAdmin;
+        _machineId = dto.MachineId;
+        SectorId = dto.SectorId;
+        _isOnline = dto.IsOnline;
+        _statusLabel = dto.IsOnline ? "Online" : "Offline";
+    }
+
+    public int Id { get; }
+    public int SectorId { get; private set; }
+    public string SectorName => _sectorName;
+    public string FullName => _fullName;
+    public string MachineId => _machineId;
+    public bool IsAdmin => _isAdmin;
+
+    public bool IsOnline
+    {
+        get => _isOnline;
+        set
+        {
+            if (_isOnline == value) return;
+            _isOnline = value;
+            OnPropertyChanged();
+            if (_statusLabel is "Online" or "Offline")
+                StatusLabel = value ? "Online" : "Offline";
+        }
+    }
+
+    public string StatusLabel
+    {
+        get => _statusLabel;
+        set { if (_statusLabel == value) return; _statusLabel = value; OnPropertyChanged(); }
+    }
+
+    public void Update(PersonDto dto)
+    {
+        _fullName = dto.FullName;
+        _sectorName = dto.SectorName;
+        _isAdmin = dto.IsAdmin;
+        _machineId = dto.MachineId;
+        SectorId = dto.SectorId;
+        IsOnline = dto.IsOnline;
+        OnPropertyChanged(nameof(FullName));
+        OnPropertyChanged(nameof(SectorName));
+    }
+
+    public PersonDto ToDto() => new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}

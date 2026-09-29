@@ -1,0 +1,54 @@
+using System.Collections.Concurrent;
+
+namespace ComunicadorInterno.Server.Services;
+
+public sealed class PresenceTracker
+{
+    // personId -> connection ids
+    private readonly ConcurrentDictionary<int, HashSet<string>> _online = new();
+    private readonly ConcurrentDictionary<string, int> _connectionPerson = new();
+
+    public void SetOnline(int personId, string connectionId)
+    {
+        _connectionPerson[connectionId] = personId;
+        _online.AddOrUpdate(
+            personId,
+            _ => [connectionId],
+            (_, set) =>
+            {
+                lock (set) set.Add(connectionId);
+                return set;
+            });
+    }
+
+    public int? SetOffline(string connectionId)
+    {
+        if (!_connectionPerson.TryRemove(connectionId, out var personId))
+            return null;
+
+        if (_online.TryGetValue(personId, out var set))
+        {
+            lock (set)
+            {
+                set.Remove(connectionId);
+                if (set.Count == 0)
+                    _online.TryRemove(personId, out _);
+            }
+        }
+
+        return personId;
+    }
+
+    public bool IsOnline(int personId) =>
+        _online.TryGetValue(personId, out var set) && set.Count > 0;
+
+    public IReadOnlyCollection<string> GetConnections(int personId)
+    {
+        if (!_online.TryGetValue(personId, out var set))
+            return [];
+        lock (set)
+            return set.ToList();
+    }
+
+    public HashSet<int> OnlinePersonIds() => _online.Keys.ToHashSet();
+}

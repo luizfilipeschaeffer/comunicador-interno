@@ -1,0 +1,24 @@
+# Stack para Portainer / Docker em Linux.
+# Variáveis em .env (veja .env.example).
+# network_mode: host faz o beacon UDP sair na LAN real.
+services:
+  comunicador-server:
+    build: .
+    image: comunicador-interno-server:latest
+    container_name: comunicador-server
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    volumes:
+      - comunicador-data:/data
+    environment:
+      COMUNICADOR_ADVERTISE_URL: ${COMUNICADOR_ADVERTISE_URL}
+      COMUNICADOR_DISPLAY_NAME: ${COMUNICADOR_DISPLAY_NAME:-Comunicador Interno}
+      COMUNICADOR_INSTANCE_ID: ${COMUNICADOR_INSTANCE_ID:-comunicador-1}
+      COMUNICADOR_DATA_DIR: ${COMUNICADOR_DATA_DIR:-/data}
+      COMUNICADOR_DISABLE_BEACON: ${COMUNICADOR_DISABLE_BEACON:-0}
+      ASPNETCORE_URLS: ${ASPNETCORE_URLS}
+
+volumes:
+  comunicador-data:

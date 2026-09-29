@@ -1,0 +1,218 @@
+using ComunicadorInterno.Server.Data;
+using ComunicadorInterno.Server.Services;
+using ComunicadorInterno.Shared;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+
+namespace ComunicadorInterno.Server.Hubs;
+
+public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
+{
+    public async Task<PersonDto> RegisterPerson(RegisterPersonRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.MachineId) || string.IsNullOrWhiteSpace(request.FullName))
+            throw new HubException("Nome e MachineId são obrigatórios.");
+
+        var sectorName = request.AsAdmin
+            ? AppConstants.AdminSectorName
+            : request.SectorName.Trim();
+
+        if (string.IsNullOrWhiteSpace(sectorName))
+            throw new HubException("Setor é obrigatório.");
+
+        if (!request.AsAdmin
+            && string.Equals(sectorName, AppConstants.AdminSectorName, StringComparison.OrdinalIgnoreCase))
+            throw new HubException("Clientes não podem se registrar no setor ADM.");
+
+        if (!request.AsAdmin && !AppConstants.IsAllowedClientSector(sectorName))
+            throw new HubException("Setor do cliente deve ser Suporte ou Desenvolvimento.");
+
+        // Canonical casing from allowed list
+        if (!request.AsAdmin)
+            sectorName = AppConstants.ClientSectors
+                .First(s => string.Equals(s, sectorName, StringComparison.OrdinalIgnoreCase));
+
+        var normalized = sectorName.Trim().ToUpperInvariant();
+        var sector = await db.Sectors.FirstOrDefaultAsync(s => s.NormalizedName == normalized);
+        if (sector is null)
+        {
+            sector = new Sector
+            {
+                Name = sectorName.Trim(),
+                NormalizedName = normalized,
+                IsAdmin = request.AsAdmin,
+                Order = request.AsAdmin ? 0 : 100
+            };
+            db.Sectors.Add(sector);
+            await db.SaveChangesAsync();
+        }
+        else if (request.AsAdmin && !sector.IsAdmin)
+        {
+            sector.IsAdmin = true;
+        }
+
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.MachineId == request.MachineId);
+
+        if (person is null)
+        {
+            person = new Person
+            {
+                MachineId = request.MachineId.Trim(),
+                FullName = request.FullName.Trim(),
+                SectorId = sector.Id,
+                Sector = sector
+            };
+            db.People.Add(person);
+        }
+        else
+        {
+            person.FullName = request.FullName.Trim();
+            person.SectorId = sector.Id;
+            person.Sector = sector;
+            person.UpdatedAt = DateTimeOffset.UtcNow;
+            person.IsActive = true;
+        }
+
+        await db.SaveChangesAsync();
+        await db.Entry(person).Reference(p => p.Sector).LoadAsync();
+
+        presence.SetOnline(person.Id, Context.ConnectionId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(person.Id));
+        var dto = ToDto(person, true);
+        await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
+        await Clients.Others.SendAsync(HubEvents.PresenceChanged, person.Id, true);
+        return dto;
+    }
+
+    public async Task Join(int personId)
+    {
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
+            ?? throw new HubException("Pessoa não encontrada.");
+
+        presence.SetOnline(personId, Context.ConnectionId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(personId));
+        await Clients.Others.SendAsync(HubEvents.PresenceChanged, personId, true);
+
+        var people = await SnapshotAsync();
+        await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
+    }
+
+    public async Task<CallEventDto> SendCall(SendCallRequest request)
+    {
+        var from = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == request.FromPersonId && p.IsActive)
+            ?? throw new HubException("Remetente não encontrado.");
+
+        if (!from.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode enviar mensagens.");
+
+        var to = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == request.ToPersonId && p.IsActive)
+            ?? throw new HubException("Destinatário não encontrado.");
+
+        if (from.Id == to.Id)
+            throw new HubException("Não é possível enviar mensagem para si mesmo.");
+
+        string title;
+        string body;
+        if (request.TemplateId is int templateId)
+        {
+            var template = await db.MessageTemplates
+                .FirstOrDefaultAsync(t => t.Id == templateId && t.IsActive)
+                ?? throw new HubException("Modelo de mensagem não encontrado.");
+            title = template.Title;
+            body = template.Body;
+        }
+        else
+        {
+            title = "Mensagem";
+            body = (request.CustomBody ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(body))
+                throw new HubException("Mensagem vazia.");
+        }
+
+        var call = new Call
+        {
+            FromPersonId = from.Id,
+            ToPersonId = to.Id,
+            MessageTitle = title,
+            MessageBody = body,
+            SentAt = DateTimeOffset.UtcNow
+        };
+        db.Calls.Add(call);
+        await db.SaveChangesAsync();
+
+        var evt = new CallEventDto(
+            call.Id,
+            from.Id,
+            from.FullName,
+            to.Id,
+            title,
+            body,
+            call.SentAt);
+
+        await Clients.Group(GroupFor(to.Id)).SendAsync(HubEvents.IncomingCall, evt);
+
+        var status = new CallStatusDto(call.Id, to.Id, "sent", null, null);
+        await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, status);
+
+        if (!presence.IsOnline(to.Id))
+        {
+            var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null);
+            await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, offline);
+        }
+
+        return evt;
+    }
+
+    public async Task AckCall(AckCallRequest request)
+    {
+        var call = await db.Calls.FirstOrDefaultAsync(c => c.Id == request.CallId)
+            ?? throw new HubException("Chamada não encontrada.");
+
+        if (request.Seen)
+        {
+            call.SeenAt ??= DateTimeOffset.UtcNow;
+            call.DeliveredAt ??= call.SeenAt;
+        }
+        else
+        {
+            call.DeliveredAt ??= DateTimeOffset.UtcNow;
+        }
+
+        await db.SaveChangesAsync();
+
+        var status = new CallStatusDto(
+            call.Id,
+            call.ToPersonId,
+            request.Seen ? "seen" : "delivered",
+            call.DeliveredAt,
+            call.SeenAt);
+
+        await Clients.Group(GroupFor(call.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, status);
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        var personId = presence.SetOffline(Context.ConnectionId);
+        if (personId is int id && !presence.IsOnline(id))
+            await Clients.Others.SendAsync(HubEvents.PresenceChanged, id, false);
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task<List<PersonDto>> SnapshotAsync()
+    {
+        var people = await db.People.Include(p => p.Sector)
+            .Where(p => p.IsActive)
+            .OrderBy(p => p.Sector.Order).ThenBy(p => p.Sector.Name).ThenBy(p => p.FullName)
+            .ToListAsync();
+        return people.Select(p => ToDto(p, presence.IsOnline(p.Id))).ToList();
+    }
+
+    private static PersonDto ToDto(Person p, bool online) =>
+        new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, online);
+
+    private static string GroupFor(int personId) => $"person:{personId}";
+}
