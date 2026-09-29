@@ -1,5 +1,6 @@
 # Stack para Portainer / Docker em Linux.
-# Variáveis em .env (veja .env.example).
+# Defina as variáveis na UI do Portainer (Environment) ou num .env local.
+# Docker Compose carrega .env automaticamente para ${VAR} (sem env_file).
 # network_mode: host faz o beacon UDP sair na LAN real.
 services:
   comunicador-server:
@@ -8,17 +9,15 @@ services:
     container_name: comunicador-server
     restart: unless-stopped
     network_mode: host
-    env_file:
-      - .env
     volumes:
       - comunicador-data:/data
     environment:
-      COMUNICADOR_ADVERTISE_URL: ${COMUNICADOR_ADVERTISE_URL}
+      COMUNICADOR_ADVERTISE_URL: ${COMUNICADOR_ADVERTISE_URL:-http://192.168.60.60:5050}
       COMUNICADOR_DISPLAY_NAME: ${COMUNICADOR_DISPLAY_NAME:-Comunicador Interno}
       COMUNICADOR_INSTANCE_ID: ${COMUNICADOR_INSTANCE_ID:-comunicador-1}
       COMUNICADOR_DATA_DIR: ${COMUNICADOR_DATA_DIR:-/data}
       COMUNICADOR_DISABLE_BEACON: ${COMUNICADOR_DISABLE_BEACON:-0}
-      ASPNETCORE_URLS: ${ASPNETCORE_URLS}
+      ASPNETCORE_URLS: ${ASPNETCORE_URLS:-http://0.0.0.0:5050}
 
 volumes:
   comunicador-data:

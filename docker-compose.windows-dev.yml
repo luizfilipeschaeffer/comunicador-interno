@@ -1,17 +1,16 @@
-# Dev local no Docker Desktop (Windows). Variáveis em .env
+# Dev local no Docker Desktop (Windows).
+# Variáveis: arquivo .env na pasta do projeto (carregado automaticamente) ou Environment no shell.
 services:
   comunicador-server:
     build: .
     container_name: comunicador-server
     restart: unless-stopped
-    env_file:
-      - .env
     ports:
       - "5050:8080"
     volumes:
       - ./data:/data
     environment:
-      COMUNICADOR_ADVERTISE_URL: ${COMUNICADOR_ADVERTISE_URL}
+      COMUNICADOR_ADVERTISE_URL: ${COMUNICADOR_ADVERTISE_URL:-http://127.0.0.1:5050}
       COMUNICADOR_DISPLAY_NAME: ${COMUNICADOR_DISPLAY_NAME:-Comunicador Interno}
       COMUNICADOR_INSTANCE_ID: ${COMUNICADOR_INSTANCE_ID:-comunicador-1}
       COMUNICADOR_DATA_DIR: /data

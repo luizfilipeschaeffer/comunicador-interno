@@ -14,14 +14,7 @@ Chamadas em tempo real na LAN (Windows): o **Admin** (dono/diretor) dispara mens
 
 Use `network_mode: host` para o beacon UDP anunciar o servidor na LAN.
 
-1. Copie e edite o `.env`:
-
-```bash
-cp .env.example .env
-# edite COMUNICADOR_ADVERTISE_URL e ASPNETCORE_URLS
-```
-
-Exemplo `.env`:
+1. No Portainer → Stacks → Environment variables, defina (ou use `.env.example` como referência):
 
 ```env
 COMUNICADOR_ADVERTISE_URL=http://192.168.60.60:5050
@@ -30,12 +23,16 @@ COMUNICADOR_DISPLAY_NAME=Comunicador Interno
 COMUNICADOR_INSTANCE_ID=comunicador-1
 ```
 
-2. No Portainer → Stacks: use o `docker-compose.yml` + o `.env` (ou cole as mesmas variáveis em Environment).
-3. Deploy. Portas típicas:
+Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stack bastam.
+
+2. Cole/use o `docker-compose.yml` e faça Deploy.
+3. Portas típicas:
    - **TCP** (conforme `ASPNETCORE_URLS`, ex. 5050) — HTTP + SignalR
    - **UDP 5051** — discovery
 
-Firewall do Linux: liberar a porta TCP do `.env` e `5051/udp`.
+Firewall do Linux: liberar a porta TCP e `5051/udp`.
+
+Localmente (fora do Portainer), um arquivo `.env` na pasta do compose continua funcionando (o Compose lê sozinho para `${VAR}`).
 
 Admin/Client nos PCs Windows descobrem o servidor sozinhos; não precisa de relay.
 
