@@ -63,11 +63,9 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
 {
     try
     {
-        // Projeta só o necessário — evita 500 se schema antigo/parcial
+        // SQLite não ordena DateTimeOffset no SQL — ordena em memória
         var rows = await db.Calls.AsNoTracking()
             .Where(c => c.ToPersonId == personId)
-            .OrderByDescending(c => c.SentAt)
-            .Take(100)
             .Select(c => new
             {
                 c.Id,
@@ -80,14 +78,17 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
             })
             .ToListAsync();
 
-        return Results.Ok(rows.Select(c => new CallHistoryItemDto(
-            c.Id,
-            c.MessageTitle,
-            c.MessageBody,
-            c.SentAt,
-            c.DeliveredAt,
-            c.SeenAt,
-            c.ResponseText)));
+        return Results.Ok(rows
+            .OrderByDescending(c => c.SentAt)
+            .Take(100)
+            .Select(c => new CallHistoryItemDto(
+                c.Id,
+                c.MessageTitle,
+                c.MessageBody,
+                c.SentAt,
+                c.DeliveredAt,
+                c.SeenAt,
+                c.ResponseText)));
     }
     catch (Exception ex)
     {

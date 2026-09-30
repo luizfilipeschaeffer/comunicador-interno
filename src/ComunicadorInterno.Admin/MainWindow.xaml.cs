@@ -424,6 +424,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _machineId;
     private bool _hasCallActivity;
     private string? _responseColorHex;
+    private System.Windows.Threading.DispatcherTimer? _responseColorTimer;
 
     public PersonCardVm(PersonDto dto)
     {
@@ -490,10 +491,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public void ApplyOutgoing(CallEventDto evt)
     {
         _hasCallActivity = true;
-        _responseColorHex = null;
+        ClearResponseColor();
         StatusLabel = $"Enviada: {evt.MessageTitle}";
         DetailLabel = "";
-        OnPropertyChanged(nameof(CardBackground));
     }
 
     public void ApplyStatus(CallStatusDto status)
@@ -505,7 +505,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         switch (status.Status)
         {
             case "sent":
-                _responseColorHex = null;
+                ClearResponseColor();
                 StatusLabel = $"Enviada: {title}";
                 break;
             case "delivered":
@@ -516,7 +516,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
                     ? $"Resposta: {status.Response}"
                     : $"Vista: {title}";
                 if (!string.IsNullOrWhiteSpace(status.ResponseColorHex))
-                    _responseColorHex = status.ResponseColorHex;
+                    FlashResponseColor(status.ResponseColorHex);
                 break;
             case "offline":
                 StatusLabel = $"Offline: {title}";
@@ -526,6 +526,33 @@ public sealed class PersonCardVm : INotifyPropertyChanged
                 break;
         }
 
+        OnPropertyChanged(nameof(CardBackground));
+    }
+
+    private void FlashResponseColor(string colorHex)
+    {
+        _responseColorTimer?.Stop();
+        _responseColorHex = colorHex;
+        OnPropertyChanged(nameof(CardBackground));
+
+        _responseColorTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(30)
+        };
+        _responseColorTimer.Tick += (_, _) =>
+        {
+            _responseColorTimer.Stop();
+            ClearResponseColor();
+        };
+        _responseColorTimer.Start();
+    }
+
+    private void ClearResponseColor()
+    {
+        _responseColorTimer?.Stop();
+        _responseColorTimer = null;
+        if (_responseColorHex is null) return;
+        _responseColorHex = null;
         OnPropertyChanged(nameof(CardBackground));
     }
 
