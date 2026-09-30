@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using ComunicadorInterno.Shared;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -410,6 +411,9 @@ public sealed class SectorGroupVm(string name)
 
 public sealed class PersonCardVm : INotifyPropertyChanged
 {
+    private static readonly SolidColorBrush OfflineCard = BrushFromHex("#243447");
+    private static readonly SolidColorBrush OnlineCard = BrushFromHex("#1B4D3E");
+
     private bool _isOnline;
     private string _statusLabel;
     private string _detailLabel = "";
@@ -419,6 +423,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private bool _isAdmin;
     private string _machineId;
     private bool _hasCallActivity;
+    private string? _responseColorHex;
 
     public PersonCardVm(PersonDto dto)
     {
@@ -431,7 +436,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _isOnline = dto.IsOnline;
         _presenceLabel = dto.IsOnline ? "Online" : "Offline";
         _statusLabel = "Sem mensagens recentes";
-        _detailLabel = "Clique para enviar uma mensagem";
+        _detailLabel = "";
     }
 
     public int Id { get; }
@@ -440,6 +445,16 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string FullName => _fullName;
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
+
+    public System.Windows.Media.Brush CardBackground
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_responseColorHex))
+                return BrushFromHex(_responseColorHex);
+            return _isOnline ? OnlineCard : OfflineCard;
+        }
+    }
 
     public bool IsOnline
     {
@@ -450,6 +465,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             _isOnline = value;
             OnPropertyChanged();
             PresenceLabel = value ? "Online" : "Offline";
+            OnPropertyChanged(nameof(CardBackground));
         }
     }
 
@@ -474,47 +490,43 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public void ApplyOutgoing(CallEventDto evt)
     {
         _hasCallActivity = true;
+        _responseColorHex = null;
         StatusLabel = $"Enviada: {evt.MessageTitle}";
-        DetailLabel = $"Em {CallFormat.LocalDateTime(evt.SentAt)} · aguardando resposta";
+        DetailLabel = "";
+        OnPropertyChanged(nameof(CardBackground));
     }
 
     public void ApplyStatus(CallStatusDto status)
     {
         _hasCallActivity = true;
         var title = string.IsNullOrWhiteSpace(status.MessageTitle) ? "Mensagem" : status.MessageTitle;
-        var sent = CallFormat.LocalDateTime(status.SentAt);
+        DetailLabel = "";
 
         switch (status.Status)
         {
             case "sent":
+                _responseColorHex = null;
                 StatusLabel = $"Enviada: {title}";
-                DetailLabel = $"Em {sent} · aguardando entrega";
                 break;
             case "delivered":
                 StatusLabel = $"Entregue: {title}";
-                DetailLabel = $"Enviada em {sent} · aguardando resposta";
                 break;
             case "seen":
-                if (!string.IsNullOrWhiteSpace(status.Response))
-                    StatusLabel = $"Resposta: {status.Response}";
-                else
-                    StatusLabel = $"Vista: {title}";
-                var duration = CallFormat.ResponseDuration(status.SentAt, status.SeenAt);
-                var seenPart = status.SeenAt is null
-                    ? ""
-                    : $" · respondida em {CallFormat.LocalDateTime(status.SeenAt.Value)}";
-                var timePart = duration is null ? "" : $" · tempo: {duration}";
-                DetailLabel = $"{title} · enviada em {sent}{seenPart}{timePart}";
+                StatusLabel = !string.IsNullOrWhiteSpace(status.Response)
+                    ? $"Resposta: {status.Response}"
+                    : $"Vista: {title}";
+                if (!string.IsNullOrWhiteSpace(status.ResponseColorHex))
+                    _responseColorHex = status.ResponseColorHex;
                 break;
             case "offline":
                 StatusLabel = $"Offline: {title}";
-                DetailLabel = $"Enviada em {sent} · destinatário offline";
                 break;
             default:
                 StatusLabel = status.Status;
-                DetailLabel = $"Enviada em {sent}";
                 break;
         }
+
+        OnPropertyChanged(nameof(CardBackground));
     }
 
     public void Update(PersonDto dto)
@@ -530,7 +542,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         if (!_hasCallActivity)
         {
             StatusLabel = "Sem mensagens recentes";
-            DetailLabel = "Clique para enviar uma mensagem";
+            DetailLabel = "";
         }
     }
 
@@ -539,4 +551,18 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    private static SolidColorBrush BrushFromHex(string hex)
+    {
+        try
+        {
+            var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+            if (brush.CanFreeze) brush.Freeze();
+            return brush;
+        }
+        catch
+        {
+            return OfflineCard;
+        }
+    }
 }

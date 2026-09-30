@@ -4,6 +4,7 @@
     <Application.Resources>
         <SolidColorBrush x:Key="BgBrush" Color="#1A2332"/>
         <SolidColorBrush x:Key="CardBrush" Color="#243447"/>
+        <SolidColorBrush x:Key="OnlineCardBrush" Color="#1B4D3E"/>
         <SolidColorBrush x:Key="AccentBrush" Color="#2F6FED"/>
         <SolidColorBrush x:Key="OnlineBrush" Color="#3DDC97"/>
         <SolidColorBrush x:Key="OfflineBrush" Color="#8B9BB4"/>

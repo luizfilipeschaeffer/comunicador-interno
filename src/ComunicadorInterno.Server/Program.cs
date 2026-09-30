@@ -61,19 +61,41 @@ app.MapGet("/api/templates", async (AppDbContext db) =>
 
 app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext db) =>
 {
-    var calls = await db.Calls
-        .Where(c => c.ToPersonId == personId)
-        .OrderByDescending(c => c.SentAt)
-        .Take(100)
-        .ToListAsync();
-    return Results.Ok(calls.Select(c => new CallHistoryItemDto(
-        c.Id,
-        c.MessageTitle,
-        c.MessageBody,
-        c.SentAt,
-        c.DeliveredAt,
-        c.SeenAt,
-        c.ResponseText)));
+    try
+    {
+        // Projeta só o necessário — evita 500 se schema antigo/parcial
+        var rows = await db.Calls.AsNoTracking()
+            .Where(c => c.ToPersonId == personId)
+            .OrderByDescending(c => c.SentAt)
+            .Take(100)
+            .Select(c => new
+            {
+                c.Id,
+                c.MessageTitle,
+                c.MessageBody,
+                c.SentAt,
+                c.DeliveredAt,
+                c.SeenAt,
+                c.ResponseText
+            })
+            .ToListAsync();
+
+        return Results.Ok(rows.Select(c => new CallHistoryItemDto(
+            c.Id,
+            c.MessageTitle,
+            c.MessageBody,
+            c.SentAt,
+            c.DeliveredAt,
+            c.SeenAt,
+            c.ResponseText)));
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(
+            detail: ex.Message,
+            title: "Falha ao carregar histórico",
+            statusCode: 500);
+    }
 });
 
 app.MapHub<CallsHub>(AppConstants.HubPath);

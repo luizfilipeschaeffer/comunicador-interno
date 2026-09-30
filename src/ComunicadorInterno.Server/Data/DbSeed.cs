@@ -68,7 +68,9 @@ public static class DbSeed
                 """CREATE UNIQUE INDEX "IX_MessageTemplates_Code" ON "MessageTemplates" ("Code")""");
         }
 
-        if (!await HasColumnAsync(db, "Calls", "ResponseText"))
+        if (!await HasColumnAsync(db, "Calls", "ResponseText")
+            || !await HasColumnAsync(db, "Calls", "BackgroundHex")
+            || !await HasColumnAsync(db, "Calls", "ResponsesJson"))
         {
             await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS Calls");
             await db.Database.ExecuteSqlRawAsync(

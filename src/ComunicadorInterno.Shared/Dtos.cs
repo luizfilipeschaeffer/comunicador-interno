@@ -48,7 +48,8 @@ public sealed record CallStatusDto(
     DateTimeOffset? SeenAt,
     string? Response,
     DateTimeOffset SentAt,
-    string MessageTitle);
+    string MessageTitle,
+    string? ResponseColorHex = null);
 
 public sealed record AckCallRequest(int CallId, bool Seen, string? Response);
 

@@ -98,7 +98,15 @@ public sealed class HubClient : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(ServerUrl))
             return [];
         using var http = new HttpClient { BaseAddress = new Uri(ServerUrl) };
-        var list = await http.GetFromJsonAsync<List<CallHistoryItemDto>>($"/api/people/{personId}/calls", ct);
+        using var response = await http.GetAsync($"/api/people/{personId}/calls", ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException(
+                $"Não foi possível carregar o histórico ({(int)response.StatusCode}). {body}");
+        }
+
+        var list = await response.Content.ReadFromJsonAsync<List<CallHistoryItemDto>>(cancellationToken: ct);
         return list ?? [];
     }
 

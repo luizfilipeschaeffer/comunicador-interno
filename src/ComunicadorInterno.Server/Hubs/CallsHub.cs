@@ -199,6 +199,15 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
 
         await db.SaveChangesAsync();
 
+        string? responseColor = null;
+        if (request.Seen && !string.IsNullOrWhiteSpace(call.ResponseText))
+        {
+            var options = DbSeed.ParseResponses(call.ResponsesJson);
+            responseColor = options
+                .FirstOrDefault(o => string.Equals(o.Label, call.ResponseText, StringComparison.OrdinalIgnoreCase))
+                ?.ColorHex;
+        }
+
         var status = new CallStatusDto(
             call.Id,
             call.ToPersonId,
@@ -207,7 +216,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             call.SeenAt,
             call.ResponseText,
             call.SentAt,
-            call.MessageTitle);
+            call.MessageTitle,
+            responseColor);
 
         await Clients.Group(GroupFor(call.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, status);
     }

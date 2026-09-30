@@ -66,8 +66,9 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Width="280" MinHeight="170" Margin="0,0,12,12" Padding="16" CornerRadius="10"
-                                                Background="{StaticResource CardBrush}" Cursor="Hand"
+                                        <Border Width="260" MinHeight="130" Margin="0,0,12,12" Padding="16" CornerRadius="10"
+                                                Background="{Binding CardBackground}"
+                                                Cursor="Hand"
                                                 MouseLeftButtonUp="PersonCard_Click"
                                                 Tag="{Binding}">
                                             <StackPanel>
@@ -103,9 +104,6 @@
                                                            Foreground="{StaticResource TextBrush}" TextWrapping="Wrap"/>
                                                 <TextBlock Text="{Binding StatusLabel}" FontSize="17" FontWeight="SemiBold"
                                                            Foreground="{StaticResource TextBrush}" Margin="0,10,0,0"
-                                                           TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding DetailLabel}" FontSize="14"
-                                                           Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"
                                                            TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>

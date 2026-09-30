@@ -61,7 +61,7 @@ Pasta final:
 ```
 ComunicadorInterno/
   Admin/ComunicadorInterno.Admin.exe    (arquivo único)
-  Client/ComunicadorInterno.Client.exe  (arquivo único)
+  Client/ComunicadorInterno.Client.exe  (arquivo único — instalar como serviço)
 ```
 
 ```powershell
@@ -70,18 +70,37 @@ ComunicadorInterno/
 
 **Admin** e **Cliente** são `PublishSingleFile` + self-contained: basta copiar o `.exe`; na execução o runtime extrai o restante. Não precisa instalar .NET.
 
-### Primeira execução
+### Cliente = serviço Windows (sem bandeja / sem “Programas e Recursos”)
 
-- **Admin:** nome completo; setor **ADM**.
-- **Cliente:** nome completo + setor (**Suporte** ou **Desenvolvimento**).
+O Cliente **não** é app de bandeja. Instale como serviço (Administrador + **segredo do dia**). O serviço sobe um agente oculto na sessão do usuário e **relança** se alguém matar o processo.
 
-Ambos sobem minimizados na bandeja e iniciam com o Windows.
+**Segredo do dia** = `dia × mês × ano` (data local). Ex.: 30/09/2026 → `30 × 9 × 2026 = 547020`.
+
+```powershell
+# Instalar (nome + setor obrigatórios → zero interação depois)
+.\ComunicadorInterno.Client.exe --install --key 547020 --name "Fulano da Silva" --sector Suporte
+
+# Operação (sempre com o segredo do dia atual)
+.\ComunicadorInterno.Client.exe --status --key 547020
+.\ComunicadorInterno.Client.exe --stop --key 547020
+.\ComunicadorInterno.Client.exe --start --key 547020
+.\ComunicadorInterno.Client.exe --uninstall --key 547020
+```
+
+- Arquivos em `C:\ProgramData\ComunicadorInterno\Client\`
+- Serviço `ComunicadorInternoClient` (start automático no boot) + tarefa de logon (qualquer usuário)
+- Após instalar com `--name`/`--sector`, **não pede nada ao usuário**: conecta sozinho e recebe avisos
+- Parar/remover: **somente** CLI com `--key` do dia (Administrador)
+
+### Admin — primeira execução
+
+- Nome completo; setor **ADM**; inicia com o Windows (bandeja).
 
 ### Uso
 
-1. Colaboradores se identificam no Cliente → aparecem nos cards do Admin.
+1. Cliente instalado como serviço → colaborador aparece nos cards do Admin.
 2. Admin clica no card → escolhe mensagem → envia.
-3. Destinatário vê tela cheia e confirma “Recebido”.
+3. Destinatário vê o alerta (todos os monitores) e responde pelos botões.
 
 ## Nuvem (depois)
 

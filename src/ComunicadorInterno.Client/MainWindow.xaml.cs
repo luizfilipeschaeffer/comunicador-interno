@@ -1,99 +1,171 @@
 using System.ComponentModel;
 using System.Windows;
 using ComunicadorInterno.Shared;
-using Drawing = System.Drawing;
-using Forms = System.Windows.Forms;
 
 namespace ComunicadorInterno.Client;
 
 public partial class MainWindow : Window
 {
     private const string AppName = "Client";
-    private const string TaskName = "ComunicadorInternoClient";
 
     private readonly LocalIdentity _identity;
     private readonly HubClient _hub = new();
     private readonly LanDiscoveryListener _discovery = new();
-    private Forms.NotifyIcon? _tray;
-    private bool _reallyExit;
+    private bool _serviceStopRequested;
+    private CancellationTokenSource? _connectCts;
+    private int _connectLoopRunning;
+    private bool _announcedOnline;
+    private bool _announcedSearch;
 
     public MainWindow()
     {
         InitializeComponent();
         _identity = LocalStore.Load(AppName);
-        AutostartCheck.IsChecked = _identity.StartWithWindows;
-        StartWithWindowsCheck.IsChecked = _identity.StartWithWindows;
         SectorCombo.ItemsSource = AppConstants.ClientSectors;
         SectorCombo.SelectedIndex = 0;
+        if (!string.IsNullOrWhiteSpace(_identity.SectorName))
+        {
+            var idx = Array.FindIndex(AppConstants.ClientSectors,
+                s => string.Equals(s, _identity.SectorName, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0) SectorCombo.SelectedIndex = idx;
+        }
+        if (!string.IsNullOrWhiteSpace(_identity.FullName))
+            NameBox.Text = _identity.FullName;
 
-        InitTray();
+        ShowInTaskbar = false;
+        WindowState = WindowState.Minimized;
+        Visibility = Visibility.Hidden;
+
         _discovery.ServersChanged += OnServersChanged;
         OnServersChanged(_discovery.CurrentServers);
 
         _hub.IncomingCall += OnIncomingCall;
-        _hub.ConnectionStateChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
+        _hub.ConnectionStateChanged += OnConnectionStateChanged;
 
         Loaded += async (_, _) => await BootstrapAsync();
     }
 
+    public void RequestServiceStop()
+    {
+        _serviceStopRequested = true;
+        _connectCts?.Cancel();
+    }
+
     private async Task BootstrapAsync()
     {
-        ApplyAutostart(_identity.StartWithWindows);
+        var hasIdentity = !string.IsNullOrWhiteSpace(_identity.FullName)
+            && AppConstants.IsAllowedClientSector(_identity.SectorName);
 
-        if (_identity.PersonId is null || string.IsNullOrWhiteSpace(_identity.FullName))
+        if (!hasIdentity)
         {
-            SetupPanel.Visibility = Visibility.Visible;
-            ReadyPanel.Visibility = Visibility.Collapsed;
+            ShowSetup();
             return;
         }
 
-        var url = await ResolveServerUrlAsync();
-        if (url is null)
-        {
-            SetupStatus.Text = "Servidor não encontrado na LAN.";
-            SetupPanel.Visibility = Visibility.Visible;
+        GoBackground();
+        await StartConnectLoopAsync();
+    }
+
+    private Task StartConnectLoopAsync()
+    {
+        _connectCts?.Cancel();
+        _connectCts = new CancellationTokenSource();
+        return ConnectLoopAsync(_connectCts.Token);
+    }
+
+    private async Task ConnectLoopAsync(CancellationToken ct)
+    {
+        if (Interlocked.Exchange(ref _connectLoopRunning, 1) == 1)
             return;
-        }
 
         try
         {
-            await _hub.ConnectAsync(url);
-            var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                _identity.MachineId,
-                _identity.FullName!,
-                AppConstants.IsAllowedClientSector(_identity.SectorName)
-                    ? _identity.SectorName!
-                    : AppConstants.ClientSectors[0],
-                AsAdmin: false));
-            _identity.PersonId = me.Id;
-            _identity.SectorName = me.SectorName;
-            LocalStore.Save(AppName, _identity);
-            ShowReady(me.FullName, me.SectorName);
-            WindowState = WindowState.Minimized;
-            Hide();
+            if (!_announcedSearch)
+            {
+                _announcedSearch = true;
+                Dispatcher.Invoke(() => StatusToastWindow.ShowSearching());
+            }
+
+            while (!ct.IsCancellationRequested && !_serviceStopRequested)
+            {
+                try
+                {
+                    _discovery.SendProbe();
+                    var url = await ServerLocator.ResolveAsync(_discovery, _identity, attempts: 20, ct);
+                    if (url is null)
+                    {
+                        await Task.Delay(2000, ct);
+                        continue;
+                    }
+
+                    LocalStore.Save(AppName, _identity);
+                    await _hub.ConnectAsync(url, ct);
+                    var me = await _hub.RegisterAsync(new RegisterPersonRequest(
+                        _identity.MachineId,
+                        _identity.FullName!,
+                        _identity.SectorName!,
+                        AsAdmin: false), ct);
+                    _identity.PersonId = me.Id;
+                    _identity.SectorName = me.SectorName;
+                    _identity.FullName = me.FullName;
+                    LocalStore.Save(AppName, _identity);
+                    GoBackground();
+
+                    if (!_announcedOnline)
+                    {
+                        _announcedOnline = true;
+                        var server = _hub.ServerUrl ?? url;
+                        Dispatcher.Invoke(() => StatusToastWindow.ShowOnline(server, me.FullName));
+                    }
+
+                    return;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch
+                {
+                    _announcedOnline = false;
+                    try { await Task.Delay(3000, ct); }
+                    catch (OperationCanceledException) { return; }
+                }
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            SetupStatus.Text = "Falha ao conectar: " + ex.Message;
-            SetupPanel.Visibility = Visibility.Visible;
+            Interlocked.Exchange(ref _connectLoopRunning, 0);
         }
     }
 
-    private void ShowReady(string name, string sector)
+    private void OnConnectionStateChanged(string state) =>
+        Dispatcher.Invoke(() =>
+        {
+            if (_serviceStopRequested) return;
+            if (state is "desconectado")
+            {
+                _announcedOnline = false;
+                _ = StartConnectLoopAsync();
+            }
+        });
+
+    private void ShowSetup()
+    {
+        SetupPanel.Visibility = Visibility.Visible;
+        ShowInTaskbar = true;
+        Visibility = Visibility.Visible;
+        WindowState = WindowState.Normal;
+        Show();
+        Activate();
+    }
+
+    private void GoBackground()
     {
         SetupPanel.Visibility = Visibility.Collapsed;
-        ReadyPanel.Visibility = Visibility.Visible;
-        HelloText.Text = name;
-        SectorText.Text = sector;
-        StatusText.Text = "conectado";
-    }
-
-    private async Task<string?> ResolveServerUrlAsync()
-    {
-        var url = await ServerLocator.ResolveAsync(_discovery, _identity);
-        if (url is not null)
-            LocalStore.Save(AppName, _identity);
-        return url;
+        ShowInTaskbar = false;
+        WindowState = WindowState.Minimized;
+        Visibility = Visibility.Hidden;
+        Hide();
     }
 
     private void OnServersChanged(IReadOnlyList<DiscoveryPacket> servers)
@@ -125,44 +197,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        var url = await ResolveServerUrlAsync();
-        if (url is null && ServerCombo.SelectedItem is string selected)
-        {
-            var start = selected.LastIndexOf('(');
-            var end = selected.LastIndexOf(')');
-            if (start >= 0 && end > start)
-                url = selected[(start + 1)..end];
-        }
+        _identity.FullName = name;
+        _identity.SectorName = sector;
+        LocalStore.Save(AppName, _identity);
 
-        if (url is null)
-        {
-            SetupStatus.Text = "Nenhum servidor disponível.";
-            return;
-        }
-
-        try
-        {
-            SetupStatus.Text = "Conectando...";
-            await _hub.ConnectAsync(url);
-            var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                _identity.MachineId, name, sector, AsAdmin: false));
-
-            _identity.FullName = me.FullName;
-            _identity.SectorName = me.SectorName;
-            _identity.PersonId = me.Id;
-            _identity.StartWithWindows = StartWithWindowsCheck.IsChecked == true;
-            LocalStore.Save(AppName, _identity);
-            ApplyAutostart(_identity.StartWithWindows);
-            AutostartCheck.IsChecked = _identity.StartWithWindows;
-
-            ShowReady(me.FullName, me.SectorName);
-            WindowState = WindowState.Minimized;
-            Hide();
-        }
-        catch (Exception ex)
-        {
-            SetupStatus.Text = ex.Message;
-        }
+        GoBackground();
+        _announcedOnline = false;
+        _announcedSearch = false;
+        await StartConnectLoopAsync();
     }
 
     private void OnIncomingCall(CallEventDto call) =>
@@ -175,101 +217,26 @@ public partial class MainWindow : Window
             });
         });
 
-    private void ResetIdentity_Click(object sender, RoutedEventArgs e)
-    {
-        _identity.PersonId = null;
-        _identity.FullName = null;
-        _identity.SectorName = null;
-        LocalStore.Save(AppName, _identity);
-        ReadyPanel.Visibility = Visibility.Collapsed;
-        SetupPanel.Visibility = Visibility.Visible;
-        NameBox.Text = "";
-        SectorCombo.SelectedIndex = 0;
-    }
-
-    private void InitTray()
-    {
-        _tray = new Forms.NotifyIcon
-        {
-            Text = "Comunicador Interno — Cliente",
-            Visible = true,
-            Icon = LoadAppIcon()
-        };
-        _tray.DoubleClick += (_, _) => RestoreFromTray();
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Abrir", null, (_, _) => RestoreFromTray());
-        menu.Items.Add("Sair", null, (_, _) =>
-        {
-            _reallyExit = true;
-            Close();
-        });
-        _tray.ContextMenuStrip = menu;
-    }
-
-    private static Drawing.Icon LoadAppIcon()
-    {
-        var exe = Environment.ProcessPath;
-        if (!string.IsNullOrWhiteSpace(exe))
-        {
-            try { return Drawing.Icon.ExtractAssociatedIcon(exe) ?? Drawing.SystemIcons.Application; }
-            catch { /* fall through */ }
-        }
-        return Drawing.SystemIcons.Application;
-    }
-
-    public void BringToFront()
-    {
-        Show();
-        WindowState = WindowState.Normal;
-        Activate();
-        Topmost = true;
-        Topmost = false;
-    }
-
-    private void RestoreFromTray() => BringToFront();
-
-    private void Minimize_Click(object sender, RoutedEventArgs e)
-    {
-        WindowState = WindowState.Minimized;
-        Hide();
-    }
-
     private void Window_StateChanged(object? sender, EventArgs e)
     {
-        if (WindowState == WindowState.Minimized)
+        if (WindowState == WindowState.Minimized && SetupPanel.Visibility != Visibility.Visible)
             Hide();
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
-        if (_reallyExit) return;
+        if (_serviceStopRequested)
+            return;
+        if (SetupPanel.Visibility == Visibility.Visible)
+            return;
         e.Cancel = true;
         Hide();
     }
 
-    private void Autostart_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        _identity.StartWithWindows = AutostartCheck.IsChecked == true;
-        LocalStore.Save(AppName, _identity);
-        ApplyAutostart(_identity.StartWithWindows);
-    }
-
-    private static void ApplyAutostart(bool enabled)
-    {
-        var exe = Environment.ProcessPath ?? System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-        if (exe is not null)
-            AutostartHelper.SetEnabled(TaskName, exe, enabled);
-    }
-
     protected override async void OnClosed(EventArgs e)
     {
+        _connectCts?.Cancel();
         _discovery.Dispose();
-        if (_tray is not null)
-        {
-            _tray.Visible = false;
-            _tray.Dispose();
-        }
         await _hub.DisposeAsync();
         base.OnClosed(e);
     }

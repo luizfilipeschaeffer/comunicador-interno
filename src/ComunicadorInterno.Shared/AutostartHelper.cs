@@ -1,26 +1,78 @@
 using System.Diagnostics;
+using System.IO;
 
 namespace ComunicadorInterno.Shared;
 
 /// <summary>
-/// Registers a logon Task Scheduler entry so the app starts minimized with Windows.
+/// Task Scheduler ONLOGON — sobe o agente no logon de qualquer usuário.
 /// </summary>
 public static class AutostartHelper
 {
-    public static void SetEnabled(string taskName, string exePath, bool enabled)
+    public static void SetEnabled(string taskName, string exePath, bool enabled) =>
+        SetEnabled(taskName, exePath, arguments: null, enabled);
+
+    public static void SetEnabled(string taskName, string exePath, string? arguments, bool enabled)
     {
         if (string.IsNullOrWhiteSpace(exePath) || !OperatingSystem.IsWindows())
             return;
 
-        if (enabled)
-        {
-            // /SC ONLOGON starts when the current user logs on.
-            RunSchtasks(
-                $"/Create /TN \"{taskName}\" /TR \"\\\"{exePath}\\\"\" /SC ONLOGON /RL LIMITED /F");
-        }
-        else
+        if (!enabled)
         {
             RunSchtasks($"/Delete /TN \"{taskName}\" /F");
+            return;
+        }
+
+        // XML com GroupId Users → dispara no logon de qualquer usuário interativo
+        var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-task-{Guid.NewGuid():N}.xml");
+        try
+        {
+            var argsXml = string.IsNullOrWhiteSpace(arguments)
+                ? ""
+                : $"<Arguments>{System.Security.SecurityElement.Escape(arguments)}</Arguments>";
+            var xml =
+                $"""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+                  <RegistrationInfo>
+                    <Description>Comunicador Interno — agente no logon</Description>
+                  </RegistrationInfo>
+                  <Triggers>
+                    <LogonTrigger>
+                      <Enabled>true</Enabled>
+                    </LogonTrigger>
+                  </Triggers>
+                  <Principals>
+                    <Principal id="Author">
+                      <GroupId>S-1-5-32-545</GroupId>
+                      <RunLevel>LeastPrivilege</RunLevel>
+                    </Principal>
+                  </Principals>
+                  <Settings>
+                    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                    <AllowHardTerminate>false</AllowHardTerminate>
+                    <StartWhenAvailable>true</StartWhenAvailable>
+                    <Hidden>true</Hidden>
+                    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                    <AllowStartOnDemand>true</AllowStartOnDemand>
+                    <Enabled>true</Enabled>
+                    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                  </Settings>
+                  <Actions Context="Author">
+                    <Exec>
+                      <Command>{System.Security.SecurityElement.Escape(exePath)}</Command>
+                      {argsXml}
+                    </Exec>
+                  </Actions>
+                </Task>
+                """;
+            File.WriteAllText(xmlPath, xml, System.Text.Encoding.Unicode);
+            RunSchtasks($"/Create /TN \"{taskName}\" /XML \"{xmlPath}\" /F");
+        }
+        finally
+        {
+            try { File.Delete(xmlPath); } catch { /* ignore */ }
         }
     }
 
@@ -37,7 +89,7 @@ public static class AutostartHelper
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             });
-            p?.WaitForExit(5000);
+            p?.WaitForExit(8000);
         }
         catch
         {
