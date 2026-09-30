@@ -6,6 +6,7 @@ services:
   comunicador-server:
     build: .
     image: comunicador-interno-server:latest
+    pull_policy: build
     container_name: comunicador-server
     restart: unless-stopped
     network_mode: host

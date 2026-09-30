@@ -26,7 +26,9 @@ COMUNICADOR_INSTANCE_ID=comunicador-1
 Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stack bastam.
 
 2. Cole/use o `docker-compose.yml` e faça Deploy.
-3. Portas típicas:
+3. Atualizar a stack (Git): **desmarque** “Pull latest image versions” / “Re-pull image”.
+   A imagem é **build local** (`build: .` + `pull_policy: build`) — não existe no Docker Hub.
+4. Portas típicas:
    - **TCP** (conforme `ASPNETCORE_URLS`, ex. 5050) — HTTP + SignalR
    - **UDP 5051** — discovery
 
