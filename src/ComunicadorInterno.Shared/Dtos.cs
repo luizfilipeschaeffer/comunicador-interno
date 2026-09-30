@@ -46,6 +46,18 @@ public sealed record CallStatusDto(
     string Status,
     DateTimeOffset? DeliveredAt,
     DateTimeOffset? SeenAt,
-    string? Response);
+    string? Response,
+    DateTimeOffset SentAt,
+    string MessageTitle);
 
 public sealed record AckCallRequest(int CallId, bool Seen, string? Response);
+
+public sealed record CallHistoryItemDto(
+    int CallId,
+    string MessageTitle,
+    string MessageBody,
+    DateTimeOffset SentAt,
+    DateTimeOffset? DeliveredAt,
+    DateTimeOffset? SeenAt,
+    string? ResponseText);
+

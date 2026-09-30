@@ -59,6 +59,23 @@ app.MapGet("/api/templates", async (AppDbContext db) =>
         new MessageTemplateDto(t.Id, t.Code, t.Title, t.Body, t.BackgroundHex, DbSeed.ParseResponses(t.ResponsesJson))));
 });
 
+app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext db) =>
+{
+    var calls = await db.Calls
+        .Where(c => c.ToPersonId == personId)
+        .OrderByDescending(c => c.SentAt)
+        .Take(100)
+        .ToListAsync();
+    return Results.Ok(calls.Select(c => new CallHistoryItemDto(
+        c.Id,
+        c.MessageTitle,
+        c.MessageBody,
+        c.SentAt,
+        c.DeliveredAt,
+        c.SeenAt,
+        c.ResponseText)));
+});
+
 app.MapHub<CallsHub>(AppConstants.HubPath);
 
 app.Run();

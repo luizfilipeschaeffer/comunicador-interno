@@ -93,6 +93,15 @@ public sealed class HubClient : IAsyncDisposable
         return list ?? [];
     }
 
+    public async Task<IReadOnlyList<CallHistoryItemDto>> GetCallHistoryAsync(int personId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ServerUrl))
+            return [];
+        using var http = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        var list = await http.GetFromJsonAsync<List<CallHistoryItemDto>>($"/api/people/{personId}/calls", ct);
+        return list ?? [];
+    }
+
     public async Task<IReadOnlyList<SectorDto>> GetSectorsAsync(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(ServerUrl))

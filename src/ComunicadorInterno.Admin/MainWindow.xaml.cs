@@ -181,14 +181,7 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             if (_people.TryGetValue(status.ToPersonId, out var card))
-                card.StatusLabel = status.Status switch
-                {
-                    "sent" => "Enviada...",
-                    "delivered" => "Entregue",
-                    "seen" => string.IsNullOrWhiteSpace(status.Response) ? "Vista" : status.Response!,
-                    "offline" => "Offline",
-                    _ => status.Status
-                };
+                card.ApplyStatus(status);
         });
 
     private void OnIncomingCall(CallEventDto call) =>
@@ -249,6 +242,8 @@ public partial class MainWindow : Window
 
     private async void PersonCard_Click(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is DependencyObject src && FindAncestorButton(src) is not null)
+            return;
         if (sender is not FrameworkElement { Tag: PersonCardVm card })
             return;
         if (_identity.PersonId is null)
@@ -274,14 +269,46 @@ public partial class MainWindow : Window
         try
         {
             card.StatusLabel = "Enviando...";
-            await _hub.SendCallAsync(new SendCallRequest(
+            card.DetailLabel = "";
+            var evt = await _hub.SendCallAsync(new SendCallRequest(
                 _identity.PersonId.Value, card.Id, dialog.SelectedTemplate.Id, null));
+            card.ApplyOutgoing(evt);
         }
         catch (Exception ex)
         {
-            card.StatusLabel = "Erro";
+            card.StatusLabel = "Erro ao enviar";
+            card.DetailLabel = ex.Message;
             System.Windows.MessageBox.Show(ex.Message, "Falha ao enviar");
         }
+    }
+
+    private async void History_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { Tag: PersonCardVm card })
+            return;
+
+        try
+        {
+            var items = await _hub.GetCallHistoryAsync(card.Id);
+            var win = new CallHistoryWindow(card.FullName, items) { Owner = this };
+            win.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(ex.Message, "Histórico");
+        }
+    }
+
+    private static System.Windows.Controls.Button? FindAncestorButton(DependencyObject? current)
+    {
+        while (current is not null)
+        {
+            if (current is System.Windows.Controls.Button button)
+                return button;
+            current = System.Windows.Media.VisualTreeHelper.GetParent(current);
+        }
+        return null;
     }
 
     private void InitTray()
@@ -385,10 +412,13 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 {
     private bool _isOnline;
     private string _statusLabel;
+    private string _detailLabel = "";
+    private string _presenceLabel;
     private string _fullName;
     private string _sectorName;
     private bool _isAdmin;
     private string _machineId;
+    private bool _hasCallActivity;
 
     public PersonCardVm(PersonDto dto)
     {
@@ -399,7 +429,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _isOnline = dto.IsOnline;
-        _statusLabel = dto.IsOnline ? "Online" : "Offline";
+        _presenceLabel = dto.IsOnline ? "Online" : "Offline";
+        _statusLabel = "Sem mensagens recentes";
+        _detailLabel = "Clique para enviar uma mensagem";
     }
 
     public int Id { get; }
@@ -417,15 +449,72 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             if (_isOnline == value) return;
             _isOnline = value;
             OnPropertyChanged();
-            if (_statusLabel is "Online" or "Offline")
-                StatusLabel = value ? "Online" : "Offline";
+            PresenceLabel = value ? "Online" : "Offline";
         }
+    }
+
+    public string PresenceLabel
+    {
+        get => _presenceLabel;
+        private set { if (_presenceLabel == value) return; _presenceLabel = value; OnPropertyChanged(); }
     }
 
     public string StatusLabel
     {
         get => _statusLabel;
         set { if (_statusLabel == value) return; _statusLabel = value; OnPropertyChanged(); }
+    }
+
+    public string DetailLabel
+    {
+        get => _detailLabel;
+        set { if (_detailLabel == value) return; _detailLabel = value; OnPropertyChanged(); }
+    }
+
+    public void ApplyOutgoing(CallEventDto evt)
+    {
+        _hasCallActivity = true;
+        StatusLabel = $"Enviada: {evt.MessageTitle}";
+        DetailLabel = $"Em {CallFormat.LocalDateTime(evt.SentAt)} · aguardando resposta";
+    }
+
+    public void ApplyStatus(CallStatusDto status)
+    {
+        _hasCallActivity = true;
+        var title = string.IsNullOrWhiteSpace(status.MessageTitle) ? "Mensagem" : status.MessageTitle;
+        var sent = CallFormat.LocalDateTime(status.SentAt);
+
+        switch (status.Status)
+        {
+            case "sent":
+                StatusLabel = $"Enviada: {title}";
+                DetailLabel = $"Em {sent} · aguardando entrega";
+                break;
+            case "delivered":
+                StatusLabel = $"Entregue: {title}";
+                DetailLabel = $"Enviada em {sent} · aguardando resposta";
+                break;
+            case "seen":
+                if (!string.IsNullOrWhiteSpace(status.Response))
+                    StatusLabel = $"Resposta: {status.Response}";
+                else
+                    StatusLabel = $"Vista: {title}";
+                var duration = CallFormat.ResponseDuration(status.SentAt, status.SeenAt);
+                var seenPart = status.SeenAt is null
+                    ? ""
+                    : $" · respondida em {CallFormat.LocalDateTime(status.SeenAt.Value)}";
+                var timePart = duration is null ? "" : $" · tempo: {duration}";
+                DetailLabel = $"{title} · enviada em {sent}{seenPart}{timePart}";
+                break;
+            case "offline":
+                StatusLabel = $"Offline: {title}";
+                DetailLabel = $"Enviada em {sent} · destinatário offline";
+                break;
+            default:
+                StatusLabel = status.Status;
+                DetailLabel = $"Enviada em {sent}";
+                break;
+        }
     }
 
     public void Update(PersonDto dto)
@@ -438,6 +527,11 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         IsOnline = dto.IsOnline;
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
+        if (!_hasCallActivity)
+        {
+            StatusLabel = "Sem mensagens recentes";
+            DetailLabel = "Clique para enviar uma mensagem";
+        }
     }
 
     public PersonDto ToDto() => new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline);

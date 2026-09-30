@@ -168,12 +168,12 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
 
         await Clients.Group(GroupFor(to.Id)).SendAsync(HubEvents.IncomingCall, evt);
 
-        var status = new CallStatusDto(call.Id, to.Id, "sent", null, null, null);
+        var status = new CallStatusDto(call.Id, to.Id, "sent", null, null, null, call.SentAt, title);
         await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, status);
 
         if (!presence.IsOnline(to.Id))
         {
-            var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null, null);
+            var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null, null, call.SentAt, title);
             await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, offline);
         }
 
@@ -205,7 +205,9 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             request.Seen ? "seen" : "delivered",
             call.DeliveredAt,
             call.SeenAt,
-            call.ResponseText);
+            call.ResponseText,
+            call.SentAt,
+            call.MessageTitle);
 
         await Clients.Group(GroupFor(call.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, status);
     }
