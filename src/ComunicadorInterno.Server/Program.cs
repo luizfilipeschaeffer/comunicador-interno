@@ -74,7 +74,9 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
                 c.SentAt,
                 c.DeliveredAt,
                 c.SeenAt,
-                c.ResponseText
+                c.ResponseText,
+                FromName = c.FromPerson.FullName,
+                ToName = c.ToPerson.FullName
             })
             .ToListAsync();
 
@@ -88,7 +90,9 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
                 c.SentAt,
                 c.DeliveredAt,
                 c.SeenAt,
-                c.ResponseText)));
+                c.ResponseText,
+                c.FromName,
+                c.ToName)));
     }
     catch (Exception ex)
     {
@@ -98,6 +102,65 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
             statusCode: 500);
     }
 });
+
+app.MapGet("/api/calls", async (AppDbContext db, string? range) =>
+{
+    try
+    {
+        var now = DateTimeOffset.Now;
+        var start = range?.Trim().ToLowerInvariant() switch
+        {
+            "week" => StartOfWeek(now),
+            "month" => new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, now.Offset),
+            _ => new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, now.Offset)
+        };
+
+        var rows = await db.Calls.AsNoTracking()
+            .Select(c => new
+            {
+                c.Id,
+                c.MessageTitle,
+                c.MessageBody,
+                c.SentAt,
+                c.DeliveredAt,
+                c.SeenAt,
+                c.ResponseText,
+                FromName = c.FromPerson.FullName,
+                ToName = c.ToPerson.FullName
+            })
+            .ToListAsync();
+
+        return Results.Ok(rows
+            .Where(c => c.SentAt >= start)
+            .OrderByDescending(c => c.SentAt)
+            .Take(500)
+            .Select(c => new CallHistoryItemDto(
+                c.Id,
+                c.MessageTitle,
+                c.MessageBody,
+                c.SentAt,
+                c.DeliveredAt,
+                c.SeenAt,
+                c.ResponseText,
+                c.FromName,
+                c.ToName)));
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem(
+            detail: ex.Message,
+            title: "Falha ao carregar solicitações",
+            statusCode: 500);
+    }
+});
+
+static DateTimeOffset StartOfWeek(DateTimeOffset now)
+{
+    // Segunda-feira como início da semana
+    var diff = ((int)now.DayOfWeek + 6) % 7;
+    var day = now.Date.AddDays(-diff);
+    return new DateTimeOffset(day, now.Offset);
+}
 
 app.MapHub<CallsHub>(AppConstants.HubPath);
 

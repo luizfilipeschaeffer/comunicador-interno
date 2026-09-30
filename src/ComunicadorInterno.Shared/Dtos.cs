@@ -60,5 +60,7 @@ public sealed record CallHistoryItemDto(
     DateTimeOffset SentAt,
     DateTimeOffset? DeliveredAt,
     DateTimeOffset? SeenAt,
-    string? ResponseText);
+    string? ResponseText,
+    string? FromName = null,
+    string? ToName = null);
 

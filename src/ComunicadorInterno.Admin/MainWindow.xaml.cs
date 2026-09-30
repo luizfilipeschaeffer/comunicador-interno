@@ -353,6 +353,15 @@ public partial class MainWindow : Window
 
     private void RestoreFromTray() => BringToFront();
 
+    private void RequestsHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new RequestsHistoryWindow(range => _hub.GetSolicitationsAsync(range))
+        {
+            Owner = this
+        };
+        win.ShowDialog();
+    }
+
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
         if (_settingsWindow is { IsVisible: true })

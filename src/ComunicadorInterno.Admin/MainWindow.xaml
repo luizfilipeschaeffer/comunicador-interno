@@ -33,20 +33,30 @@
 
         <!-- Main -->
         <DockPanel Grid.Row="0" Margin="0,0,0,16">
-            <Button DockPanel.Dock="Right"
-                    Width="44" Height="44"
-                    ToolTip="Configurações"
-                    Click="Settings_Click"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Cursor="Hand"
-                    VerticalAlignment="Top">
-                <TextBlock Text="⚙" FontSize="24" Foreground="{StaticResource MutedBrush}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Button>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Width="44" Height="44"
+                        ToolTip="Histórico de solicitações"
+                        Click="RequestsHistory_Click"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Margin="0,0,4,0">
+                    <TextBlock Text="☰" FontSize="22" Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
+                <Button Width="44" Height="44"
+                        ToolTip="Configurações"
+                        Click="Settings_Click"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand">
+                    <TextBlock Text="⚙" FontSize="24" Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Button>
+            </StackPanel>
             <StackPanel>
                 <TextBlock x:Name="HelloText" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                <TextBlock Text="Clique no card para enviar · Histórico para ver respostas e tempos"
+                <TextBlock Text="Clique no card para enviar · Histórico no card ou no ícone ☰"
                            FontSize="15" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
             </StackPanel>
         </DockPanel>

@@ -1,0 +1,80 @@
+<Window x:Class="ComunicadorInterno.Admin.RequestsHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Histórico de solicitações"
+        Height="640" Width="780"
+        MinHeight="480" MinWidth="640"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgBrush}">
+    <DockPanel Margin="20">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <Button DockPanel.Dock="Right" Content="Fechar" Width="110" Height="40"
+                    FontSize="16" Click="Close_Click" Margin="12,0,0,0"/>
+            <StackPanel>
+                <TextBlock Text="Histórico de solicitações" FontSize="26" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextBrush}"/>
+                <TextBlock Text="Envios em ordem cronológica (mais recentes primeiro)"
+                           FontSize="14" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
+            </StackPanel>
+        </DockPanel>
+
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,14">
+            <Button x:Name="BtnDay" Content="Dia" Width="100" Height="36" FontSize="15"
+                    Margin="0,0,8,0" Click="Filter_Click" Tag="day"/>
+            <Button x:Name="BtnWeek" Content="Semana" Width="100" Height="36" FontSize="15"
+                    Margin="0,0,8,0" Click="Filter_Click" Tag="week"/>
+            <Button x:Name="BtnMonth" Content="Mês" Width="100" Height="36" FontSize="15"
+                    Click="Filter_Click" Tag="month"/>
+            <TextBlock x:Name="FilterHint" VerticalAlignment="Center" Margin="16,0,0,0"
+                       FontSize="14" Foreground="{StaticResource MutedBrush}"/>
+        </StackPanel>
+
+        <TextBlock x:Name="EmptyText" DockPanel.Dock="Top" Visibility="Collapsed"
+                   Text="Nenhuma solicitação neste período." FontSize="18"
+                   Foreground="{StaticResource MutedBrush}" Margin="0,24,0,0"
+                   HorizontalAlignment="Center"/>
+
+        <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 HorizontalContentAlignment="Stretch">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="Padding" Value="0"/>
+                    <Setter Property="Margin" Value="0,0,0,10"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    <Setter Property="Focusable" Value="False"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem">
+                                <ContentPresenter/>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Border Background="{StaticResource CardBrush}" CornerRadius="10" Padding="16">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding SentAtLabel}"
+                                           FontSize="14" Foreground="{StaticResource MutedBrush}"/>
+                                <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextBrush}" TextWrapping="Wrap"/>
+                            </DockPanel>
+                            <TextBlock Text="{Binding PeopleLabel}" FontSize="15"
+                                       Foreground="{StaticResource TextBrush}" Margin="0,8,0,0"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding ResponseLabel}" FontSize="16" FontWeight="SemiBold"
+                                       Foreground="{StaticResource OnlineBrush}" Margin="0,8,0,0"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding MetaLabel}" FontSize="13"
+                                       Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>

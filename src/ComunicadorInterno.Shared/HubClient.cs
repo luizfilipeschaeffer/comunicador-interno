@@ -110,6 +110,65 @@ public sealed class HubClient : IAsyncDisposable
         return list ?? [];
     }
 
+    public async Task<IReadOnlyList<CallHistoryItemDto>> GetSolicitationsAsync(string range, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ServerUrl))
+            return [];
+        using var http = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        var q = Uri.EscapeDataString(range);
+        using var response = await http.GetAsync($"/api/calls?range={q}", ct);
+        if (response.IsSuccessStatusCode)
+        {
+            var list = await response.Content.ReadFromJsonAsync<List<CallHistoryItemDto>>(cancellationToken: ct);
+            return list ?? [];
+        }
+
+        // Servidor antigo sem /api/calls — agrega o histórico por pessoa
+        if ((int)response.StatusCode != 404)
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException(
+                $"Não foi possível carregar as solicitações ({(int)response.StatusCode}). {body}");
+        }
+
+        var people = await http.GetFromJsonAsync<List<PersonDto>>("/api/people", ct) ?? [];
+        var start = RangeStart(range);
+        var byId = new Dictionary<int, CallHistoryItemDto>();
+        foreach (var person in people)
+        {
+            using var hist = await http.GetAsync($"/api/people/{person.Id}/calls", ct);
+            if (!hist.IsSuccessStatusCode)
+                continue;
+            var items = await hist.Content.ReadFromJsonAsync<List<CallHistoryItemDto>>(cancellationToken: ct) ?? [];
+            foreach (var item in items.Where(i => i.SentAt >= start))
+            {
+                var filled = item with
+                {
+                    ToName = string.IsNullOrWhiteSpace(item.ToName) ? person.FullName : item.ToName
+                };
+                byId[filled.CallId] = filled;
+            }
+        }
+
+        return byId.Values.OrderByDescending(c => c.SentAt).Take(500).ToList();
+    }
+
+    private static DateTimeOffset RangeStart(string range)
+    {
+        var now = DateTimeOffset.Now;
+        var key = range.Trim().ToLowerInvariant();
+        if (key == "week")
+        {
+            var diff = ((int)now.DayOfWeek + 6) % 7;
+            return new DateTimeOffset(now.Date.AddDays(-diff), now.Offset);
+        }
+
+        if (key == "month")
+            return new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, now.Offset);
+
+        return new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, now.Offset);
+    }
+
     public async Task<IReadOnlyList<SectorDto>> GetSectorsAsync(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(ServerUrl))
