@@ -48,34 +48,65 @@ public static class DbSeed
 
     private static async Task EnsureSchemaAsync(AppDbContext db)
     {
-        // ponytail: SQLite LAN MVP — recria tabelas se faltar coluna nova
+        // ponytail: EnsureCreated não recria tabela dropada se o DB já existe — CREATE explícito
         if (!await HasColumnAsync(db, "MessageTemplates", "Code"))
+        {
             await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS MessageTemplates");
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                CREATE TABLE "MessageTemplates" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_MessageTemplates" PRIMARY KEY AUTOINCREMENT,
+                    "Code" TEXT NOT NULL,
+                    "Title" TEXT NOT NULL,
+                    "Body" TEXT NOT NULL,
+                    "BackgroundHex" TEXT NOT NULL,
+                    "ResponsesJson" TEXT NOT NULL,
+                    "IsActive" INTEGER NOT NULL
+                )
+                """);
+            await db.Database.ExecuteSqlRawAsync(
+                """CREATE UNIQUE INDEX "IX_MessageTemplates_Code" ON "MessageTemplates" ("Code")""");
+        }
+
         if (!await HasColumnAsync(db, "Calls", "ResponseText"))
+        {
             await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS Calls");
-        await db.Database.EnsureCreatedAsync();
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                CREATE TABLE "Calls" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_Calls" PRIMARY KEY AUTOINCREMENT,
+                    "FromPersonId" INTEGER NOT NULL,
+                    "ToPersonId" INTEGER NOT NULL,
+                    "MessageTitle" TEXT NOT NULL,
+                    "MessageBody" TEXT NOT NULL,
+                    "BackgroundHex" TEXT NOT NULL,
+                    "ResponsesJson" TEXT NOT NULL,
+                    "ResponseText" TEXT NULL,
+                    "SentAt" TEXT NOT NULL,
+                    "DeliveredAt" TEXT NULL,
+                    "SeenAt" TEXT NULL,
+                    CONSTRAINT "FK_Calls_People_FromPersonId" FOREIGN KEY ("FromPersonId") REFERENCES "People" ("Id") ON DELETE RESTRICT,
+                    CONSTRAINT "FK_Calls_People_ToPersonId" FOREIGN KEY ("ToPersonId") REFERENCES "People" ("Id") ON DELETE RESTRICT
+                )
+                """);
+        }
     }
 
     private static async Task<bool> HasColumnAsync(AppDbContext db, string table, string column)
     {
         var conn = db.Database.GetDbConnection();
-        await conn.OpenAsync();
-        try
+        if (conn.State != System.Data.ConnectionState.Open)
+            await conn.OpenAsync();
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info({table})";
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"PRAGMA table_info({table})";
-            await using var reader = await cmd.ExecuteReaderAsync();
-            while (await reader.ReadAsync())
-            {
-                if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            return false;
+            if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
+                return true;
         }
-        finally
-        {
-            await conn.CloseAsync();
-        }
+        return false;
     }
 
     private static async Task UpsertTemplatesAsync(AppDbContext db)
