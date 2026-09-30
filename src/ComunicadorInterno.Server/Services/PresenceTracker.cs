@@ -7,6 +7,8 @@ public sealed class PresenceTracker
     // personId -> connection ids
     private readonly ConcurrentDictionary<int, HashSet<string>> _online = new();
     private readonly ConcurrentDictionary<string, int> _connectionPerson = new();
+    private readonly ConcurrentDictionary<int, string> _appVersions = new();
+    private readonly ConcurrentDictionary<int, string> _updateStates = new();
 
     public void SetOnline(int personId, string connectionId)
     {
@@ -41,6 +43,28 @@ public sealed class PresenceTracker
 
     public bool IsOnline(int personId) =>
         _online.TryGetValue(personId, out var set) && set.Count > 0;
+
+    public void SetAppVersion(int personId, string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+            _appVersions.TryRemove(personId, out _);
+        else
+            _appVersions[personId] = version.Trim();
+    }
+
+    public string? GetAppVersion(int personId) =>
+        _appVersions.TryGetValue(personId, out var v) ? v : null;
+
+    public void SetUpdateState(int personId, string? state)
+    {
+        if (string.IsNullOrWhiteSpace(state) || state.Equals("ok", StringComparison.OrdinalIgnoreCase))
+            _updateStates.TryRemove(personId, out _);
+        else
+            _updateStates[personId] = state.Trim().ToLowerInvariant();
+    }
+
+    public string GetUpdateState(int personId) =>
+        _updateStates.TryGetValue(personId, out var s) ? s : "ok";
 
     public IReadOnlyCollection<string> GetConnections(int personId)
     {

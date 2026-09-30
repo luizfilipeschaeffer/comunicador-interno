@@ -1,0 +1,26 @@
+name: Redeploy Portainer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/ComunicadorInterno.Server/**'
+      - 'src/ComunicadorInterno.Shared/**'
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - '.github/workflows/redeploy-portainer.yml'
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Portainer stack webhook
+        env:
+          WEBHOOK: ${{ secrets.PORTAINER_STACK_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "Secret PORTAINER_STACK_WEBHOOK não configurado."
+            exit 1
+          fi
+          curl -fsS -X POST "$WEBHOOK"
+          echo "Portainer webhook disparado."

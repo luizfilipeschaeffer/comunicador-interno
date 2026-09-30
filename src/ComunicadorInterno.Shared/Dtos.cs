@@ -15,7 +15,13 @@ public sealed record PersonDto(
     int SectorId,
     string SectorName,
     bool IsAdmin,
-    bool IsOnline);
+    bool IsOnline,
+    string? AppVersion = null,
+    string? UpdateState = null);
+
+public sealed record AppReleaseDto(string App, string Version, string PackagePath);
+
+public sealed record UpdateAvailableDto(string App, string Version, string PackagePath);
 
 public sealed record SectorDto(int Id, string Name, bool IsAdmin, int Order);
 

@@ -85,18 +85,38 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         return dto;
     }
 
-    public async Task Join(int personId)
+    public async Task Join(int personId, string? appVersion = null)
     {
         var person = await db.People.Include(p => p.Sector)
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Pessoa não encontrada.");
 
         presence.SetOnline(personId, Context.ConnectionId);
+        if (!string.IsNullOrWhiteSpace(appVersion))
+            presence.SetAppVersion(personId, appVersion);
+
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(personId));
         await Clients.Others.SendAsync(HubEvents.PresenceChanged, personId, true);
 
+        var dto = ToDto(person, true);
+        await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
+
         var people = await SnapshotAsync();
         await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
+
+        if (!person.Sector.IsAdmin)
+            await MaybeOfferClientUpdateAsync(appVersion);
+    }
+
+    public async Task ReportUpdateState(int personId, string state)
+    {
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
+            ?? throw new HubException("Pessoa não encontrada.");
+
+        presence.SetUpdateState(personId, state);
+        var dto = ToDto(person, presence.IsOnline(personId));
+        await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
     }
 
     public async Task<CallEventDto> SendCall(SendCallRequest request)
@@ -230,6 +250,19 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         await base.OnDisconnectedAsync(exception);
     }
 
+    private async Task MaybeOfferClientUpdateAsync(string? appVersion)
+    {
+        var release = await db.AppReleases.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.App == "client");
+        if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
+            return;
+        if (!AppVersion.IsNewer(release.Version, appVersion))
+            return;
+
+        await Clients.Caller.SendAsync(HubEvents.UpdateAvailable,
+            new UpdateAvailableDto("client", release.Version, release.PackagePath));
+    }
+
     private async Task<List<PersonDto>> SnapshotAsync()
     {
         var people = await db.People.Include(p => p.Sector)
@@ -239,8 +272,9 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         return people.Select(p => ToDto(p, presence.IsOnline(p.Id))).ToList();
     }
 
-    private static PersonDto ToDto(Person p, bool online) =>
-        new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, online);
+    private PersonDto ToDto(Person p, bool online) =>
+        new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, online,
+            presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id));
 
     private static string GroupFor(int personId) => $"person:{personId}";
 }

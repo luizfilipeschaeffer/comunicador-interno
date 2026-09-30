@@ -47,7 +47,39 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
         .OrderBy(p => p.Sector.Order).ThenBy(p => p.Sector.Name).ThenBy(p => p.FullName)
         .ToListAsync();
     return Results.Ok(people.Select(p =>
-        new PersonDto(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, presence.IsOnline(p.Id))));
+        new PersonDto(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin,
+            presence.IsOnline(p.Id), presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id))));
+});
+
+app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
+{
+    var app = (body.App ?? "").Trim().ToLowerInvariant();
+    if (app is not ("client" or "admin"))
+        return Results.BadRequest(new { error = "app deve ser client ou admin" });
+    if (string.IsNullOrWhiteSpace(body.Version) || string.IsNullOrWhiteSpace(body.PackagePath))
+        return Results.BadRequest(new { error = "version e packagePath são obrigatórios" });
+
+    var row = await db.AppReleases.FirstOrDefaultAsync(r => r.App == app);
+    if (row is null)
+    {
+        row = new AppRelease { App = app };
+        db.AppReleases.Add(row);
+    }
+
+    row.Version = body.Version.Trim();
+    row.PackagePath = body.PackagePath.Trim();
+    row.UpdatedAt = DateTimeOffset.UtcNow;
+    await db.SaveChangesAsync();
+    return Results.Ok(new AppReleaseDto(row.App, row.Version, row.PackagePath));
+});
+
+app.MapGet("/api/releases/{app}", async (string app, AppDbContext db) =>
+{
+    var key = app.Trim().ToLowerInvariant();
+    var row = await db.AppReleases.AsNoTracking().FirstOrDefaultAsync(r => r.App == key);
+    if (row is null)
+        return Results.NotFound();
+    return Results.Ok(new AppReleaseDto(row.App, row.Version, row.PackagePath));
 });
 
 app.MapGet("/api/templates", async (AppDbContext db) =>

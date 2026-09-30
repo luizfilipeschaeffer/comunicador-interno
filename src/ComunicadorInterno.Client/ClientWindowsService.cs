@@ -79,6 +79,14 @@ internal sealed class ClientWindowsService : ServiceBase
                     continue;
                 }
 
+                if (File.Exists(ClientServiceConstants.PendingUpdatePath))
+                {
+                    KillTrackedAgent();
+                    ClientUpdateApplier.TryApplyPending();
+                    Thread.Sleep(500);
+                    continue;
+                }
+
                 if (!IsTrackedAgentAlive())
                 {
                     _agentPid = 0;

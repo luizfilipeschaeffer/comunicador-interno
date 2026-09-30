@@ -50,3 +50,13 @@ public class Call
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? SeenAt { get; set; }
 }
+
+public class AppRelease
+{
+    public int Id { get; set; }
+    /// <summary>client | admin</summary>
+    public string App { get; set; } = "";
+    public string Version { get; set; } = "";
+    public string PackagePath { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

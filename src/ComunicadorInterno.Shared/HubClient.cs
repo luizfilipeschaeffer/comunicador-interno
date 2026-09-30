@@ -6,6 +6,7 @@ namespace ComunicadorInterno.Shared;
 public sealed class HubClient : IAsyncDisposable
 {
     private HubConnection? _hub;
+    private string? _appVersion;
 
     public PersonDto? Me { get; private set; }
     public string? ServerUrl { get; private set; }
@@ -17,6 +18,7 @@ public sealed class HubClient : IAsyncDisposable
     public event Action<int, bool>? PresenceChanged;
     public event Action<IReadOnlyList<PersonDto>>? PeopleSnapshot;
     public event Action<string>? ConnectionStateChanged;
+    public event Action<UpdateAvailableDto>? UpdateAvailable;
 
     public async Task ConnectAsync(string httpBaseUrl, CancellationToken ct = default)
     {
@@ -34,6 +36,7 @@ public sealed class HubClient : IAsyncDisposable
         _hub.On<PersonDto>(HubEvents.PersonUpserted, e => PersonUpserted?.Invoke(e));
         _hub.On<int, bool>(HubEvents.PresenceChanged, (id, online) => PresenceChanged?.Invoke(id, online));
         _hub.On<List<PersonDto>>(HubEvents.PeopleSnapshot, list => PeopleSnapshot?.Invoke(list));
+        _hub.On<UpdateAvailableDto>(HubEvents.UpdateAvailable, u => UpdateAvailable?.Invoke(u));
 
         _hub.Reconnecting += _ =>
         {
@@ -44,7 +47,7 @@ public sealed class HubClient : IAsyncDisposable
         {
             ConnectionStateChanged?.Invoke("conectado");
             if (Me is not null)
-                await _hub.InvokeAsync("Join", Me.Id);
+                await JoinAsync(Me.Id, _appVersion);
         };
         _hub.Closed += _ =>
         {
@@ -56,20 +59,35 @@ public sealed class HubClient : IAsyncDisposable
         ConnectionStateChanged?.Invoke("conectado");
     }
 
-    public async Task<PersonDto> RegisterAsync(RegisterPersonRequest request, CancellationToken ct = default)
+    public async Task<PersonDto> RegisterAsync(RegisterPersonRequest request, string? appVersion = null, CancellationToken ct = default)
     {
         EnsureHub();
+        _appVersion = appVersion ?? AppVersion.Current;
         Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, ct);
-        await _hub!.InvokeAsync("Join", Me.Id, ct);
+        await JoinAsync(Me.Id, _appVersion, ct);
         return Me;
     }
 
-    public async Task JoinAsync(int personId, CancellationToken ct = default)
+    public async Task JoinAsync(int personId, string? appVersion = null, CancellationToken ct = default)
     {
         EnsureHub();
-        await _hub!.InvokeAsync("Join", personId, ct);
+        _appVersion = appVersion ?? _appVersion ?? AppVersion.Current;
+        await _hub!.InvokeAsync("Join", personId, _appVersion, ct);
         if (Me is null || Me.Id != personId)
-            Me = new PersonDto(personId, Me?.FullName ?? "", Me?.MachineId ?? "", Me?.SectorId ?? 0, Me?.SectorName ?? "", Me?.IsAdmin ?? false, true);
+        {
+            Me = new PersonDto(personId, Me?.FullName ?? "", Me?.MachineId ?? "", Me?.SectorId ?? 0,
+                Me?.SectorName ?? "", Me?.IsAdmin ?? false, true, _appVersion, Me?.UpdateState);
+        }
+        else
+        {
+            Me = Me with { AppVersion = _appVersion, IsOnline = true };
+        }
+    }
+
+    public Task ReportUpdateStateAsync(int personId, string state, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync("ReportUpdateState", personId, state, ct);
     }
 
     public Task<CallEventDto> SendCallAsync(SendCallRequest request, CancellationToken ct = default)
@@ -91,6 +109,18 @@ public sealed class HubClient : IAsyncDisposable
         using var http = new HttpClient { BaseAddress = new Uri(ServerUrl) };
         var list = await http.GetFromJsonAsync<List<MessageTemplateDto>>("/api/templates", ct);
         return list ?? [];
+    }
+
+    public async Task<AppReleaseDto?> GetReleaseAsync(string app, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ServerUrl))
+            return null;
+        using var http = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        using var response = await http.GetAsync($"/api/releases/{Uri.EscapeDataString(app)}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<AppReleaseDto>(cancellationToken: ct);
     }
 
     public async Task<IReadOnlyList<CallHistoryItemDto>> GetCallHistoryAsync(int personId, CancellationToken ct = default)

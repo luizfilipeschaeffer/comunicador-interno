@@ -68,6 +68,22 @@ public static class DbSeed
                 """CREATE UNIQUE INDEX "IX_MessageTemplates_Code" ON "MessageTemplates" ("Code")""");
         }
 
+        if (!await TableExistsAsync(db, "AppReleases"))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                CREATE TABLE "AppReleases" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_AppReleases" PRIMARY KEY AUTOINCREMENT,
+                    "App" TEXT NOT NULL,
+                    "Version" TEXT NOT NULL,
+                    "PackagePath" TEXT NOT NULL,
+                    "UpdatedAt" TEXT NOT NULL
+                )
+                """);
+            await db.Database.ExecuteSqlRawAsync(
+                """CREATE UNIQUE INDEX "IX_AppReleases_App" ON "AppReleases" ("App")""");
+        }
+
         if (!await HasColumnAsync(db, "Calls", "ResponseText")
             || !await HasColumnAsync(db, "Calls", "BackgroundHex")
             || !await HasColumnAsync(db, "Calls", "ResponsesJson"))
@@ -92,6 +108,20 @@ public static class DbSeed
                 )
                 """);
         }
+    }
+
+    private static async Task<bool> TableExistsAsync(AppDbContext db, string table)
+    {
+        var conn = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=$name LIMIT 1";
+        var p = cmd.CreateParameter();
+        p.ParameterName = "$name";
+        p.Value = table;
+        cmd.Parameters.Add(p);
+        var result = await cmd.ExecuteScalarAsync();
+        return result is not null && result is not DBNull;
     }
 
     private static async Task<bool> HasColumnAsync(AppDbContext db, string table, string column)

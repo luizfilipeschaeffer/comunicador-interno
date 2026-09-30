@@ -25,6 +25,15 @@ internal static class ClientServiceConstants
     public static string SeedIdentityPath =>
         Path.Combine(InstallDir, "identity.seed.json");
 
+    public static string IncomingDir =>
+        Path.Combine(InstallDir, "incoming");
+
+    public static string IncomingExePath =>
+        Path.Combine(IncomingDir, "ComunicadorInterno.Client.exe");
+
+    public static string PendingUpdatePath =>
+        Path.Combine(IncomingDir, "pending.json");
+
     /// <summary>Segredo do dia: dia × mês × ano (data local).</summary>
     public static int TodaySecret
     {
@@ -87,6 +96,40 @@ internal static class ClientServiceConstants
                     AccessControlType.Allow));
                 fileInfo.SetAccessControl(fileSecurity);
             }
+        }
+        catch
+        {
+            // ACL best-effort
+        }
+
+        EnsureIncomingDirAcl();
+    }
+
+    /// <summary>Pasta onde o agente (Users) deixa o .exe baixado para o serviço aplicar.</summary>
+    public static void EnsureIncomingDirAcl()
+    {
+        Directory.CreateDirectory(IncomingDir);
+        try
+        {
+            var dirInfo = new DirectoryInfo(IncomingDir);
+            var security = dirInfo.GetAccessControl();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+
+            security.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+
+            dirInfo.SetAccessControl(security);
         }
         catch
         {

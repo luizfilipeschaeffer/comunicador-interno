@@ -11,6 +11,7 @@ public partial class MainWindow : Window
     private readonly LocalIdentity _identity;
     private readonly HubClient _hub = new();
     private readonly LanDiscoveryListener _discovery = new();
+    private ClientSilentUpdater? _updater;
     private bool _serviceStopRequested;
     private CancellationTokenSource? _connectCts;
     private int _connectLoopRunning;
@@ -41,6 +42,8 @@ public partial class MainWindow : Window
 
         _hub.IncomingCall += OnIncomingCall;
         _hub.ConnectionStateChanged += OnConnectionStateChanged;
+        _updater = new ClientSilentUpdater(_hub, () => _identity.PersonId);
+        _hub.UpdateAvailable += _updater.OnUpdateAvailable;
 
         Loaded += async (_, _) => await BootstrapAsync();
     }
@@ -104,11 +107,12 @@ public partial class MainWindow : Window
                         _identity.MachineId,
                         _identity.FullName!,
                         _identity.SectorName!,
-                        AsAdmin: false), ct);
+                        AsAdmin: false), AppVersion.Current, ct);
                     _identity.PersonId = me.Id;
                     _identity.SectorName = me.SectorName;
                     _identity.FullName = me.FullName;
                     LocalStore.Save(AppName, _identity);
+                    try { await _hub.ReportUpdateStateAsync(me.Id, "ok", ct); } catch { /* ignore */ }
                     GoBackground();
 
                     if (!_announcedOnline)

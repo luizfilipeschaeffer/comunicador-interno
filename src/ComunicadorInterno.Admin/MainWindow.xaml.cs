@@ -79,12 +79,14 @@ public partial class MainWindow : Window
         try
         {
             await _hub.ConnectAsync(url);
-            await _hub.JoinAsync(_identity.PersonId.Value);
+            await _hub.JoinAsync(_identity.PersonId.Value, AppVersion.Current);
             // Refresh Me via re-register to sync sector/name
             var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                _identity.MachineId, _identity.FullName!, AppConstants.AdminSectorName, true));
+                _identity.MachineId, _identity.FullName!, AppConstants.AdminSectorName, true),
+                AppVersion.Current);
             _identity.PersonId = me.Id;
             LocalStore.Save(AppName, _identity);
+            _ = AdminSilentUpdater.TryUpdateAsync(_hub);
         }
         catch (Exception ex)
         {
@@ -145,7 +147,8 @@ public partial class MainWindow : Window
             SetupStatus.Text = "Conectando...";
             await _hub.ConnectAsync(url);
             var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                _identity.MachineId, name, AppConstants.AdminSectorName, true));
+                _identity.MachineId, name, AppConstants.AdminSectorName, true),
+                AppVersion.Current);
 
             _identity.FullName = me.FullName;
             _identity.SectorName = me.SectorName;
@@ -158,6 +161,7 @@ public partial class MainWindow : Window
             SetupPanel.Visibility = Visibility.Collapsed;
             WindowState = WindowState.Minimized;
             Hide();
+            _ = AdminSilentUpdater.TryUpdateAsync(_hub);
         }
         catch (Exception ex)
         {
@@ -433,6 +437,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _machineId;
     private bool _hasCallActivity;
     private string? _responseColorHex;
+    private string? _updateState;
+    private string? _appVersion;
     private System.Windows.Threading.DispatcherTimer? _responseColorTimer;
 
     public PersonCardVm(PersonDto dto)
@@ -444,7 +450,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _isOnline = dto.IsOnline;
-        _presenceLabel = dto.IsOnline ? "Online" : "Offline";
+        _appVersion = dto.AppVersion;
+        _updateState = NormalizeUpdateState(dto.UpdateState);
+        _presenceLabel = PresenceText(_isOnline, _updateState);
         _statusLabel = "Sem mensagens recentes";
         _detailLabel = "";
     }
@@ -474,7 +482,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             if (_isOnline == value) return;
             _isOnline = value;
             OnPropertyChanged();
-            PresenceLabel = value ? "Online" : "Offline";
+            RefreshPresenceLabel();
             OnPropertyChanged(nameof(CardBackground));
         }
     }
@@ -572,9 +580,14 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _isAdmin = dto.IsAdmin;
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
-        IsOnline = dto.IsOnline;
+        _appVersion = dto.AppVersion;
+        _updateState = NormalizeUpdateState(dto.UpdateState);
+        _isOnline = dto.IsOnline;
+        OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
+        OnPropertyChanged(nameof(CardBackground));
+        RefreshPresenceLabel();
         if (!_hasCallActivity)
         {
             StatusLabel = "Sem mensagens recentes";
@@ -582,7 +595,25 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         }
     }
 
-    public PersonDto ToDto() => new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline);
+    public PersonDto ToDto() =>
+        new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState);
+
+    private void RefreshPresenceLabel() =>
+        PresenceLabel = PresenceText(_isOnline, _updateState);
+
+    private static string? NormalizeUpdateState(string? state)
+    {
+        if (string.IsNullOrWhiteSpace(state)) return "ok";
+        return state.Trim().ToLowerInvariant();
+    }
+
+    private static string PresenceText(bool online, string? updateState) =>
+        updateState switch
+        {
+            "updating" => "Atualizando…",
+            "failed" when online => "Online · falha update",
+            _ => online ? "Online" : "Offline"
+        };
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
