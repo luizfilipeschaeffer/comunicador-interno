@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ComunicadorInterno.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,9 +6,12 @@ namespace ComunicadorInterno.Server.Data;
 
 public static class DbSeed
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
     public static async Task InitializeAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
+        await EnsureSchemaAsync(db);
 
         if (!await db.Sectors.AnyAsync(s => s.IsAdmin))
         {
@@ -38,26 +42,130 @@ public static class DbSeed
             order += 10;
         }
 
-        if (!await db.MessageTemplates.AnyAsync())
+        await UpsertTemplatesAsync(db);
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task EnsureSchemaAsync(AppDbContext db)
+    {
+        // ponytail: SQLite LAN MVP — recria tabelas se faltar coluna nova
+        if (!await HasColumnAsync(db, "MessageTemplates", "Code"))
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS MessageTemplates");
+        if (!await HasColumnAsync(db, "Calls", "ResponseText"))
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS Calls");
+        await db.Database.EnsureCreatedAsync();
+    }
+
+    private static async Task<bool> HasColumnAsync(AppDbContext db, string table, string column)
+    {
+        var conn = db.Database.GetDbConnection();
+        await conn.OpenAsync();
+        try
         {
-            db.MessageTemplates.AddRange(
-                new MessageTemplate
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"PRAGMA table_info({table})";
+            await using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+        finally
+        {
+            await conn.CloseAsync();
+        }
+    }
+
+    private static async Task UpsertTemplatesAsync(AppDbContext db)
+    {
+        var defs = new[]
+        {
+            new MessageTemplate
+            {
+                Code = "comparecer",
+                Title = "Comparecer agora",
+                Body = "Por favor, compareça imediatamente à sala da diretoria.",
+                BackgroundHex = "#1B3A5F",
+                ResponsesJson = JsonSerializer.Serialize(new[]
                 {
-                    Title = "Comparecer agora",
-                    Body = "Por favor, compareça imediatamente à sala da diretoria."
-                },
-                new MessageTemplate
+                    new { label = "Estou indo", color = "#2ECC71" },
+                    new { label = "Ocupado", color = "#E67E22" }
+                }, JsonOptions)
+            },
+            new MessageTemplate
+            {
+                Code = "urgente",
+                Title = "Urgente",
+                Body = "Há um assunto urgente para você. Responda o mais rápido possível.",
+                BackgroundHex = "#5C1A1A",
+                ResponsesJson = JsonSerializer.Serialize(new[]
                 {
-                    Title = "Ligação urgente",
-                    Body = "Há uma ligação urgente para você. Atenda ou retorne o mais rápido possível."
-                },
-                new MessageTemplate
+                    new { label = "Estou indo", color = "#E74C3C" }
+                }, JsonOptions)
+            },
+            new MessageTemplate
+            {
+                Code = "ligacao",
+                Title = "Ligação",
+                Body = "Há uma ligação para você.",
+                BackgroundHex = "#143D38",
+                ResponsesJson = JsonSerializer.Serialize(new[]
                 {
-                    Title = "Reunião",
-                    Body = "Você foi chamado(a) para uma reunião. Dirija-se à sala indicada."
-                });
+                    new { label = "Pode passar", color = "#27AE60" },
+                    new { label = "Estou em ligação", color = "#3498DB" }
+                }, JsonOptions)
+            }
+        };
+
+        foreach (var def in defs)
+        {
+            var existing = await db.MessageTemplates.FirstOrDefaultAsync(t => t.Code == def.Code);
+            if (existing is null)
+            {
+                db.MessageTemplates.Add(def);
+            }
+            else
+            {
+                existing.Title = def.Title;
+                existing.Body = def.Body;
+                existing.BackgroundHex = def.BackgroundHex;
+                existing.ResponsesJson = def.ResponsesJson;
+                existing.IsActive = true;
+            }
         }
 
-        await db.SaveChangesAsync();
+        // Desativa templates antigos sem Code conhecido
+        var known = defs.Select(d => d.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var obsolete = await db.MessageTemplates.Where(t => t.Code == "" || !known.Contains(t.Code)).ToListAsync();
+        foreach (var t in obsolete)
+            t.IsActive = false;
+    }
+
+    public static IReadOnlyList<MessageResponseOptionDto> ParseResponses(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return [new MessageResponseOptionDto("Recebido", "#2A9D8F")];
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var list = new List<MessageResponseOptionDto>();
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                var label = el.TryGetProperty("label", out var l) ? l.GetString()
+                    : el.TryGetProperty("Label", out var L) ? L.GetString() : null;
+                var color = el.TryGetProperty("color", out var c) ? c.GetString()
+                    : el.TryGetProperty("Color", out var C) ? C.GetString() : "#2A9D8F";
+                if (!string.IsNullOrWhiteSpace(label))
+                    list.Add(new MessageResponseOptionDto(label!, color ?? "#2A9D8F"));
+            }
+            return list.Count > 0 ? list : [new MessageResponseOptionDto("Recebido", "#2A9D8F")];
+        }
+        catch
+        {
+            return [new MessageResponseOptionDto("Recebido", "#2A9D8F")];
+        }
     }
 }

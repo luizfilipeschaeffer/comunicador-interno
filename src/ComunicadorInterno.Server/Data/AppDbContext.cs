@@ -22,6 +22,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.Sector).WithMany(x => x.People).HasForeignKey(x => x.SectorId);
         });
 
+        modelBuilder.Entity<MessageTemplate>(e =>
+        {
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
         modelBuilder.Entity<Call>(e =>
         {
             e.HasOne(x => x.FromPerson).WithMany().HasForeignKey(x => x.FromPersonId).OnDelete(DeleteBehavior.Restrict);

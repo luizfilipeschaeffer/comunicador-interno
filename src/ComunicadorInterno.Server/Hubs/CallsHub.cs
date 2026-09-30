@@ -117,6 +117,10 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
 
         string title;
         string body;
+        string background = "#1A2332";
+        var responsesJson = "[]";
+        IReadOnlyList<MessageResponseOptionDto> responses;
+
         if (request.TemplateId is int templateId)
         {
             var template = await db.MessageTemplates
@@ -124,6 +128,9 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
                 ?? throw new HubException("Modelo de mensagem não encontrado.");
             title = template.Title;
             body = template.Body;
+            background = template.BackgroundHex;
+            responsesJson = template.ResponsesJson;
+            responses = DbSeed.ParseResponses(template.ResponsesJson);
         }
         else
         {
@@ -131,6 +138,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             body = (request.CustomBody ?? "").Trim();
             if (string.IsNullOrWhiteSpace(body))
                 throw new HubException("Mensagem vazia.");
+            responses = [new MessageResponseOptionDto("Recebido", "#2A9D8F")];
+            responsesJson = """[{"label":"Recebido","color":"#2A9D8F"}]""";
         }
 
         var call = new Call
@@ -139,6 +148,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             ToPersonId = to.Id,
             MessageTitle = title,
             MessageBody = body,
+            BackgroundHex = background,
+            ResponsesJson = responsesJson,
             SentAt = DateTimeOffset.UtcNow
         };
         db.Calls.Add(call);
@@ -151,16 +162,18 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             to.Id,
             title,
             body,
+            background,
+            responses,
             call.SentAt);
 
         await Clients.Group(GroupFor(to.Id)).SendAsync(HubEvents.IncomingCall, evt);
 
-        var status = new CallStatusDto(call.Id, to.Id, "sent", null, null);
+        var status = new CallStatusDto(call.Id, to.Id, "sent", null, null, null);
         await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, status);
 
         if (!presence.IsOnline(to.Id))
         {
-            var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null);
+            var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null, null);
             await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, offline);
         }
 
@@ -176,6 +189,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         {
             call.SeenAt ??= DateTimeOffset.UtcNow;
             call.DeliveredAt ??= call.SeenAt;
+            if (!string.IsNullOrWhiteSpace(request.Response))
+                call.ResponseText = request.Response.Trim();
         }
         else
         {
@@ -189,7 +204,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             call.ToPersonId,
             request.Seen ? "seen" : "delivered",
             call.DeliveredAt,
-            call.SeenAt);
+            call.SeenAt,
+            call.ResponseText);
 
         await Clients.Group(GroupFor(call.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, status);
     }

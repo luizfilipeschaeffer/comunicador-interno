@@ -54,9 +54,9 @@ app.MapGet("/api/templates", async (AppDbContext db) =>
 {
     var templates = await db.MessageTemplates.Where(t => t.IsActive)
         .OrderBy(t => t.Title)
-        .Select(t => new MessageTemplateDto(t.Id, t.Title, t.Body))
         .ToListAsync();
-    return Results.Ok(templates);
+    return Results.Ok(templates.Select(t =>
+        new MessageTemplateDto(t.Id, t.Code, t.Title, t.Body, t.BackgroundHex, DbSeed.ParseResponses(t.ResponsesJson))));
 });
 
 app.MapHub<CallsHub>(AppConstants.HubPath);

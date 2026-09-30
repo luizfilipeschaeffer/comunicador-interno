@@ -1,5 +1,7 @@
 namespace ComunicadorInterno.Shared;
 
+public sealed record MessageResponseOptionDto(string Label, string ColorHex);
+
 public sealed record RegisterPersonRequest(
     string MachineId,
     string FullName,
@@ -17,7 +19,13 @@ public sealed record PersonDto(
 
 public sealed record SectorDto(int Id, string Name, bool IsAdmin, int Order);
 
-public sealed record MessageTemplateDto(int Id, string Title, string Body);
+public sealed record MessageTemplateDto(
+    int Id,
+    string Code,
+    string Title,
+    string Body,
+    string BackgroundHex,
+    IReadOnlyList<MessageResponseOptionDto> Responses);
 
 public sealed record SendCallRequest(int FromPersonId, int ToPersonId, int? TemplateId, string? CustomBody);
 
@@ -28,6 +36,8 @@ public sealed record CallEventDto(
     int ToPersonId,
     string MessageTitle,
     string MessageBody,
+    string BackgroundHex,
+    IReadOnlyList<MessageResponseOptionDto> Responses,
     DateTimeOffset SentAt);
 
 public sealed record CallStatusDto(
@@ -35,6 +45,7 @@ public sealed record CallStatusDto(
     int ToPersonId,
     string Status,
     DateTimeOffset? DeliveredAt,
-    DateTimeOffset? SeenAt);
+    DateTimeOffset? SeenAt,
+    string? Response);
 
-public sealed record AckCallRequest(int CallId, bool Seen);
+public sealed record AckCallRequest(int CallId, bool Seen, string? Response);

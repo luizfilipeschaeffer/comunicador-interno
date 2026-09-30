@@ -25,8 +25,12 @@ public class Person
 public class MessageTemplate
 {
     public int Id { get; set; }
+    public string Code { get; set; } = "";
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
+    public string BackgroundHex { get; set; } = "#1A2332";
+    /// <summary>JSON: [{"label":"...","color":"#RRGGBB"},...]</summary>
+    public string ResponsesJson { get; set; } = "[]";
     public bool IsActive { get; set; } = true;
 }
 
@@ -39,6 +43,9 @@ public class Call
     public Person ToPerson { get; set; } = null!;
     public string MessageTitle { get; set; } = "";
     public string MessageBody { get; set; } = "";
+    public string BackgroundHex { get; set; } = "#1A2332";
+    public string ResponsesJson { get; set; } = "[]";
+    public string? ResponseText { get; set; }
     public DateTimeOffset SentAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? SeenAt { get; set; }

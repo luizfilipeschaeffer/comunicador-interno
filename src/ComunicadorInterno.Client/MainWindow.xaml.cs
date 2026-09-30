@@ -168,15 +168,11 @@ public partial class MainWindow : Window
     private void OnIncomingCall(CallEventDto call) =>
         Dispatcher.Invoke(() =>
         {
-            var overlay = new CallOverlayWindow(call);
-            overlay.Show();
-            overlay.Activate();
             _ = _hub.AckCallAsync(call.CallId, seen: false);
-            overlay.Closed += async (_, _) =>
+            CallAlertPresenter.Show(call, response =>
             {
-                try { await _hub.AckCallAsync(call.CallId, seen: true); }
-                catch { /* ignore */ }
-            };
+                _ = _hub.AckCallAsync(call.CallId, seen: true, response);
+            });
         });
 
     private void ResetIdentity_Click(object sender, RoutedEventArgs e)

@@ -78,10 +78,10 @@ public sealed class HubClient : IAsyncDisposable
         return _hub!.InvokeAsync<CallEventDto>("SendCall", request, ct);
     }
 
-    public Task AckCallAsync(int callId, bool seen, CancellationToken ct = default)
+    public Task AckCallAsync(int callId, bool seen, string? response = null, CancellationToken ct = default)
     {
         EnsureHub();
-        return _hub!.InvokeAsync("AckCall", new AckCallRequest(callId, seen), ct);
+        return _hub!.InvokeAsync("AckCall", new AckCallRequest(callId, seen, response), ct);
     }
 
     public async Task<IReadOnlyList<MessageTemplateDto>> GetTemplatesAsync(CancellationToken ct = default)
