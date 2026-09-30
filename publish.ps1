@@ -6,6 +6,7 @@ Set-Location $root
 $ver = Get-Date -Format "yyyy.MM.dd.HHmm"
 $shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) { $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\') } else { "\\192.168.60.160\Instalacao\ComunicadorInterno" }
 $serverUrl = if ($env:COMUNICADOR_ADVERTISE_URL) { $env:COMUNICADOR_ADVERTISE_URL.TrimEnd('/') } else { "http://192.168.60.60:5050" }
+$stageRoot = Join-Path $root "ComunicadorInterno\.stage"
 
 Write-Host "Versao: $ver"
 Write-Host "Share:  $shareRoot"
@@ -14,10 +15,22 @@ Write-Host "Server: $serverUrl"
 New-Item -ItemType Directory -Force -Path `
     "ComunicadorInterno\Admin", `
     "ComunicadorInterno\Client", `
-    "ComunicadorInterno\DiscoveryRelay" | Out-Null
+    "ComunicadorInterno\DiscoveryRelay", `
+    "$stageRoot\Admin", `
+    "$stageRoot\Client" | Out-Null
+
+function Assert-LastExitCode($step) {
+    if ($LASTEXITCODE -ne 0) {
+        throw "$step falhou (exit $LASTEXITCODE)."
+    }
+}
 
 function Publish-SingleExe($project, $outDir, $version) {
-    Remove-Item "$outDir\*" -Force -Recurse -ErrorAction SilentlyContinue
+    if (Test-Path $outDir) {
+        Remove-Item "$outDir\*" -Force -Recurse -ErrorAction SilentlyContinue
+    }
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
     dotnet publish $project `
         -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=true `
@@ -28,15 +41,29 @@ function Publish-SingleExe($project, $outDir, $version) {
         -p:Version=$version `
         -p:InformationalVersion=$version `
         -o $outDir
+    Assert-LastExitCode "dotnet publish $project"
+
     Get-ChildItem $outDir -File |
         Where-Object { $_.Extension -ne '.exe' } |
         Remove-Item -Force
 }
 
-function Publish-ToShare($appName, $exeName, $localDir, $version) {
+function Copy-LocalBestEffort($srcExe, $destDir) {
+    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    $destExe = Join-Path $destDir (Split-Path $srcExe -Leaf)
+    try {
+        Copy-Item -Path $srcExe -Destination $destExe -Force
+        Write-Host "Local: $destExe"
+    }
+    catch {
+        Write-Warning "Nao foi possivel atualizar $destExe (provavelmente em uso). Feche o app e copie de: $srcExe"
+    }
+}
+
+function Publish-ToShare($appName, $exeName, $srcDir, $version) {
     $destDir = Join-Path $shareRoot $appName
     New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-    $src = Join-Path $localDir $exeName
+    $src = Join-Path $srcDir $exeName
     if (-not (Test-Path $src)) {
         throw "Exe nao encontrado: $src"
     }
@@ -57,28 +84,32 @@ function Register-Release($app, $version, $packagePath) {
     }
     catch {
         Write-Warning "Nao foi possivel registrar release no servidor ($serverUrl): $($_.Exception.Message)"
+        Write-Warning "Suba/redeploy o Server no Portainer e rode de novo: .\publish.ps1  (ou so o PUT manual)."
     }
 }
 
-Publish-SingleExe "src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj" "$root\ComunicadorInterno\Admin" $ver
-Publish-SingleExe "src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj" "$root\ComunicadorInterno\Client" $ver
+# Publica em staging (nunca trava se Admin/Client estiverem abertos na pasta final)
+Publish-SingleExe "src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj" "$stageRoot\Admin" $ver
+Publish-SingleExe "src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj" "$stageRoot\Client" $ver
 
 dotnet publish tools/DiscoveryRelay/DiscoveryRelay.csproj -c Release -o "$root\ComunicadorInterno\DiscoveryRelay"
+Assert-LastExitCode "dotnet publish DiscoveryRelay"
 
-$adminPath = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" "$root\ComunicadorInterno\Admin" $ver
-$clientPath = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" "$root\ComunicadorInterno\Client" $ver
+Copy-LocalBestEffort (Join-Path $stageRoot "Admin\ComunicadorInterno.Admin.exe") "$root\ComunicadorInterno\Admin"
+Copy-LocalBestEffort (Join-Path $stageRoot "Client\ComunicadorInterno.Client.exe") "$root\ComunicadorInterno\Client"
+
+$adminPath = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" "$stageRoot\Admin" $ver
+$clientPath = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" "$stageRoot\Client" $ver
 
 Register-Release "admin" $ver $adminPath
 Register-Release "client" $ver $clientPath
 
 Write-Host ""
-Write-Host "Prontos (arquivo unico cada):"
-Write-Host "  ComunicadorInterno\Admin\ComunicadorInterno.Admin.exe  ($ver)"
-Write-Host "  ComunicadorInterno\Client\ComunicadorInterno.Client.exe  ($ver)"
-Write-Host "  ComunicadorInterno\DiscoveryRelay\ComunicadorInterno.DiscoveryRelay.exe"
-Write-Host "Share:"
-Write-Host "  $adminPath"
-Write-Host "  $clientPath"
+Write-Host "Prontos (versao $ver):"
+Write-Host "  stage:  ComunicadorInterno\.stage\Admin\ComunicadorInterno.Admin.exe"
+Write-Host "  stage:  ComunicadorInterno\.stage\Client\ComunicadorInterno.Client.exe"
+Write-Host "  Share:  $adminPath"
+Write-Host "  Share:  $clientPath"
 Write-Host ""
-Write-Host "Producao (Portainer/Linux): docker compose up -d"
+Write-Host "Producao (Portainer/Linux): docker compose up -d / GitOps"
 Write-Host "Dev Windows Desktop:       .\start-server.ps1"
