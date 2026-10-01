@@ -33,6 +33,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.HasOne(x => x.FromPerson).WithMany().HasForeignKey(x => x.FromPersonId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ToPerson).WithMany().HasForeignKey(x => x.ToPersonId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ParentCall).WithMany().HasForeignKey(x => x.ParentCallId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AppRelease>(e =>

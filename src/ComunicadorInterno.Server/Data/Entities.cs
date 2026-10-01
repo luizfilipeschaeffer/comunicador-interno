@@ -21,6 +21,8 @@ public class Person
     public DateTimeOffset? LastSeenAt { get; set; }
     public int SectorId { get; set; }
     public Sector Sector { get; set; } = null!;
+    /// <summary>Gestor do time (Suporte/Desenvolvimento) — recebe escalação se o colaborador não responder.</summary>
+    public bool IsManager { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
@@ -50,6 +52,10 @@ public class Call
     public string BackgroundHex { get; set; } = "#1A2332";
     public string ResponsesJson { get; set; } = "[]";
     public string? ResponseText { get; set; }
+    /// <summary>Chamada original quando esta é escalação para gestor.</summary>
+    public int? ParentCallId { get; set; }
+    public Call? ParentCall { get; set; }
+    public int? ResponderPersonId { get; set; }
     public DateTimeOffset SentAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? SeenAt { get; set; }

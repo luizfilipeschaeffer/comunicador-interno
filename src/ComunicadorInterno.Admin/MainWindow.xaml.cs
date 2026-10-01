@@ -605,6 +605,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _fullName;
     private string _sectorName;
     private bool _isAdmin;
+    private bool _isManager;
     private string _machineId;
     private bool _hasCallActivity;
     private string? _responseColorHex;
@@ -620,6 +621,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _fullName = dto.FullName;
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
+        _isManager = dto.IsManager;
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _isOnline = dto.IsOnline;
@@ -638,6 +640,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string FullName => _fullName;
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
+    public bool IsManager => _isManager;
+    public Visibility ManagerBadgeVisibility =>
+        !_isAdmin && _isManager ? Visibility.Visible : Visibility.Collapsed;
 
     public string EquipmentLabel
     {
@@ -741,13 +746,21 @@ public sealed class PersonCardVm : INotifyPropertyChanged
                 break;
             case "seen":
                 StatusLabel = !string.IsNullOrWhiteSpace(status.Response)
-                    ? $"Resposta: {status.Response}"
+                    ? (!string.IsNullOrWhiteSpace(status.ResponderName)
+                        ? $"{status.ResponderName}: {status.Response}"
+                        : $"Resposta: {status.Response}")
                     : $"Vista: {title}";
                 if (!string.IsNullOrWhiteSpace(status.ResponseColorHex))
                     FlashResponseColor(status.ResponseColorHex);
                 break;
             case "offline":
                 StatusLabel = $"Offline: {title}";
+                break;
+            case "escalated":
+                StatusLabel = $"Escalado ao gestor: {title}";
+                break;
+            case "unanswered":
+                StatusLabel = $"Sem resposta (sem gestor online): {title}";
                 break;
             default:
                 StatusLabel = status.Status;
@@ -789,6 +802,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _fullName = dto.FullName;
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
+        _isManager = dto.IsManager;
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _appVersion = dto.AppVersion;
@@ -799,6 +813,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
+        OnPropertyChanged(nameof(IsManager));
+        OnPropertyChanged(nameof(ManagerBadgeVisibility));
         OnPropertyChanged(nameof(EquipmentLabel));
         NotifyCardChrome();
         RefreshPresenceLabel();
@@ -811,7 +827,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public PersonDto ToDto() =>
         new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
-            _lastIp, _hostName);
+            _lastIp, _hostName, IsManager);
 
     private void RefreshPresenceLabel() =>
         PresenceLabel = PresenceText(_isOnline, _updateState);

@@ -108,6 +108,8 @@ public static class DbSeed
                     "BackgroundHex" TEXT NOT NULL,
                     "ResponsesJson" TEXT NOT NULL,
                     "ResponseText" TEXT NULL,
+                    "ParentCallId" INTEGER NULL,
+                    "ResponderPersonId" INTEGER NULL,
                     "SentAt" TEXT NOT NULL,
                     "DeliveredAt" TEXT NULL,
                     "SeenAt" TEXT NULL,
@@ -127,6 +129,8 @@ public static class DbSeed
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "HostName" TEXT NULL""");
             if (!await HasColumnAsync(db, "People", "LastSeenAt"))
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "LastSeenAt" TEXT NULL""");
+            if (!await HasColumnAsync(db, "People", "IsManager"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "IsManager" INTEGER NOT NULL DEFAULT 0""");
 
             // Backfill MAC a partir do MachineId quando ainda vazio
             await db.Database.ExecuteSqlRawAsync(
@@ -136,6 +140,14 @@ public static class DbSeed
                 WHERE ("MacAddress" IS NULL OR "MacAddress" = '')
                   AND length("MachineId") = 12
                 """);
+        }
+
+        if (await TableExistsAsync(db, "Calls"))
+        {
+            if (!await HasColumnAsync(db, "Calls", "ParentCallId"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Calls" ADD COLUMN "ParentCallId" INTEGER NULL""");
+            if (!await HasColumnAsync(db, "Calls", "ResponderPersonId"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Calls" ADD COLUMN "ResponderPersonId" INTEGER NULL""");
         }
     }
 

@@ -13,6 +13,8 @@ public sealed class LocalIdentity
     public bool StartWithWindows { get; set; } = true;
     /// <summary>True após install/seed — permite reativar pessoa removida no servidor.</summary>
     public bool PendingReassociate { get; set; }
+    /// <summary>Gestor do time — recebe escalação se o colaborador não responder em 5s.</summary>
+    public bool IsManager { get; set; }
     public string? LastIpAddress { get; set; }
     public string? HostName { get; set; }
 }

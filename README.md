@@ -17,7 +17,7 @@ Use `network_mode: host` para o beacon UDP anunciar o servidor na LAN.
 1. No Portainer → Stacks → Environment variables, defina (ou use `.env.example` como referência):
 
 ```env
-COMUNICADOR_ADVERTISE_URL=http://192.168.60.60:5050
+COMUNICADOR_ADVERTISE_URL=http://192.168.60.162:5050
 ASPNETCORE_URLS=http://0.0.0.0:5050
 COMUNICADOR_DISPLAY_NAME=Comunicador Interno
 COMUNICADOR_INSTANCE_ID=comunicador-1
@@ -49,7 +49,7 @@ docker build -t comunicador-interno-server:latest .
 Broadcast UDP da bridge do Desktop **não** chega na LAN. Use o compose de dev + relay no host:
 
 ```powershell
-$env:COMUNICADOR_ADVERTISE_URL = "http://192.168.60.60:5050"
+$env:COMUNICADOR_ADVERTISE_URL = "http://192.168.60.162:5050"
 docker compose -f docker-compose.windows-dev.yml up -d --build
 .\start-server.ps1
 ```

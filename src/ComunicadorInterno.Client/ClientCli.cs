@@ -27,12 +27,13 @@ internal static class ClientCli
         var key = GetArg(args, "--key") ?? GetArg(args, "-k");
         var name = GetArg(args, "--name");
         var sector = GetArg(args, "--sector");
+        var gestor = ParseBoolArg(GetArg(args, "--gestor"));
 
         try
         {
             exitCode = mode switch
             {
-                "install" => Install(key, name, sector),
+                "install" => Install(key, name, sector, gestor),
                 "uninstall" => Uninstall(key),
                 "stop" => Stop(key),
                 "start" => Start(key),
@@ -129,7 +130,7 @@ internal static class ClientCli
     [DllImport("kernel32.dll")]
     private static extern bool AllocConsole();
 
-    private static int Install(string? key, string? name, string? sector)
+    private static int Install(string? key, string? name, string? sector, bool isManager)
     {
         RequireAdmin();
         if (!ClientServiceConstants.ValidateKey(key))
@@ -151,7 +152,7 @@ internal static class ClientCli
         StopInstalledInstance();
         CopyInstalledExe(sourceExe, ClientServiceConstants.InstalledExePath);
 
-        var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true };
+        var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true, IsManager = isManager };
         File.WriteAllText(ClientServiceConstants.SeedIdentityPath,
             JsonSerializer.Serialize(seed, JsonOptions));
 
@@ -178,7 +179,7 @@ internal static class ClientCli
             "Agente cliente instalado com sucesso",
             "Serviço: " + ClientServiceConstants.ServiceName + " (iniciado)",
             "Exe: " + ClientServiceConstants.InstalledExePath,
-            "Identidade: " + name.Trim() + " / " + sector.Trim(),
+            "Identidade: " + name.Trim() + " / " + sector.Trim() + (isManager ? " (gestor)" : ""),
             agentUp
                 ? "Agente em execução: vai detectar o servidor por broadcast e aparecer online no Admin."
                 : "No próximo logon o agente sobe sozinho, detecta o servidor e fica online.",
@@ -414,5 +415,11 @@ internal static class ClientCli
                 return args[i][(name.Length + 1)..];
         }
         return null;
+    }
+
+    private static bool ParseBoolArg(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        return value.Trim().ToLowerInvariant() is "1" or "true" or "s" or "sim" or "y" or "yes";
     }
 }

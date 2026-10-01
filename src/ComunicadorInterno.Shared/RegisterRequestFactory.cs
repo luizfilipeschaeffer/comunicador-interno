@@ -17,7 +17,8 @@ public static class RegisterRequestFactory
             asAdmin,
             reassociate,
             identity.LastIpAddress,
-            identity.HostName);
+            identity.HostName,
+            asAdmin ? false : identity.IsManager);
     }
 }
 

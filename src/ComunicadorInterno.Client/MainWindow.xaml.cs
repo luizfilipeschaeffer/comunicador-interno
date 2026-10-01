@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         OnServersChanged(_discovery.CurrentServers);
 
         _hub.IncomingCall += OnIncomingCall;
+        _hub.CallDismissed += OnCallDismissed;
         _hub.ConnectionStateChanged += OnConnectionStateChanged;
         _hub.PersonRemoved += OnPersonRemoved;
         _updater = new ClientSilentUpdater(_hub, () => _identity.PersonId);
@@ -123,6 +124,7 @@ public partial class MainWindow : Window
 
                         _identity.FullName = known.FullName;
                         _identity.SectorName = known.SectorName;
+                        _identity.IsManager = known.IsManager;
                         _identity.PersonId = known.Id;
                         LocalStore.Save(AppName, _identity);
                     }
@@ -138,6 +140,7 @@ public partial class MainWindow : Window
                     _identity.PersonId = me.Id;
                     _identity.SectorName = me.SectorName;
                     _identity.FullName = me.FullName;
+                    _identity.IsManager = me.IsManager;
                     _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
                     _identity.HostName = me.HostName ?? _identity.HostName;
                     _identity.PendingReassociate = false;
@@ -300,6 +303,9 @@ public partial class MainWindow : Window
                 _ = _hub.AckCallAsync(call.CallId, seen: true, response);
             });
         });
+
+    private void OnCallDismissed(int callId) =>
+        Dispatcher.Invoke(() => CallAlertPresenter.Dismiss(callId));
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {

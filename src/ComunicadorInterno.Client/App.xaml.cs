@@ -98,6 +98,8 @@ public partial class App : System.Windows.Application
             identity.SectorName = sector.Trim();
             if (root.TryGetProperty("Reassociate", out var re) && re.ValueKind is JsonValueKind.True)
                 identity.PendingReassociate = true;
+            if (root.TryGetProperty("IsManager", out var mgr))
+                identity.IsManager = mgr.ValueKind is JsonValueKind.True;
             LocalStore.Save("Client", identity);
         }
         catch

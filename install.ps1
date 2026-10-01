@@ -1,6 +1,6 @@
 ﻿# Instalacao rapida do Comunicador Interno (Client).
 # Executar como Administrador.
-# Fluxo: numero do setor -> nome -> token -> resultado.
+# Fluxo: numero do setor -> gestor (S/N) -> nome -> token -> resultado.
 
 $ErrorActionPreference = "Stop"
 
@@ -63,6 +63,15 @@ while (-not $sectorName) {
     }
 }
 
+$isManager = $false
+while ($true) {
+    $gestor = Read-Host "E gestor do time? (S/N)"
+    $g = ($gestor ?? "").Trim().ToUpperInvariant()
+    if ($g -in @("S", "SIM", "Y", "YES")) { $isManager = $true; break }
+    if ($g -in @("N", "NAO", "NÃO", "NO")) { $isManager = $false; break }
+    Write-Host "Responda S ou N." -ForegroundColor Yellow
+}
+
 $name = ""
 while ([string]::IsNullOrWhiteSpace($name)) {
     $name = Read-Host "Nome do colaborador"
@@ -83,11 +92,13 @@ Write-Host ""
 Write-Host "Instalando..."
 Write-Host ("  Setor : " + $sectorName)
 Write-Host ("  Nome  : " + $name.Trim())
+Write-Host ("  Gestor: " + ($(if ($isManager) { "Sim" } else { "Nao" })))
 Write-Host ""
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $clientExe
-$psi.Arguments = "--install --key `"$($token.Trim())`" --name `"$($name.Trim())`" --sector `"$sectorName`""
+$gestorArg = if ($isManager) { "true" } else { "false" }
+$psi.Arguments = "--install --key `"$($token.Trim())`" --name `"$($name.Trim())`" --sector `"$sectorName`" --gestor $gestorArg"
 $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true

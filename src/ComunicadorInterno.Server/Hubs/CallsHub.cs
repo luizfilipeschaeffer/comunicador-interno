@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ComunicadorInterno.Server.Data;
 using ComunicadorInterno.Server.Services;
 using ComunicadorInterno.Shared;
@@ -6,8 +7,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ComunicadorInterno.Server.Hubs;
 
-public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
+public class CallsHub(
+    AppDbContext db,
+    PresenceTracker presence,
+    IHubContext<CallsHub> hub,
+    IServiceScopeFactory scopes) : Hub
 {
+    private static readonly ConcurrentDictionary<int, CancellationTokenSource> PendingEscalations = new();
+    private static readonly TimeSpan EscalateAfter = TimeSpan.FromSeconds(5);
+    private const string EscalationResponsesJson = """[{"label":"Estou indo","color":"#2ECC71"}]""";
+
     public async Task<PersonDto> RegisterPerson(RegisterPersonRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.MachineId) || string.IsNullOrWhiteSpace(request.FullName))
@@ -56,6 +65,7 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
 
         // Uma pessoa por (MAC + papel). Admin e Client na mesma máquina não se sobrescrevem.
         var person = await FindPersonForRegisterAsync(machineId, mac, request.AsAdmin);
+        var isManager = !request.AsAdmin && request.IsManager;
 
         if (person is null)
         {
@@ -65,7 +75,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
                 MacAddress = mac,
                 FullName = request.FullName.Trim(),
                 SectorId = sector.Id,
-                Sector = sector
+                Sector = sector,
+                IsManager = isManager
             };
             db.People.Add(person);
         }
@@ -78,6 +89,7 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             person.FullName = request.FullName.Trim();
             person.SectorId = sector.Id;
             person.Sector = sector;
+            person.IsManager = isManager;
             person.UpdatedAt = DateTimeOffset.UtcNow;
             person.IsActive = true;
         }
@@ -86,6 +98,7 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             person.FullName = request.FullName.Trim();
             person.SectorId = sector.Id;
             person.Sector = sector;
+            person.IsManager = isManager;
             person.UpdatedAt = DateTimeOffset.UtcNow;
             person.IsActive = true;
         }
@@ -288,49 +301,263 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, offline);
         }
 
+        // Escalação só para colaboradores (não ADM)
+        if (!to.Sector.IsAdmin)
+            ScheduleEscalation(call.Id);
+
         return evt;
     }
 
     public async Task AckCall(AckCallRequest request)
     {
-        var call = await db.Calls.FirstOrDefaultAsync(c => c.Id == request.CallId)
+        var call = await db.Calls
+            .Include(c => c.FromPerson)
+            .Include(c => c.ToPerson)
+            .FirstOrDefaultAsync(c => c.Id == request.CallId)
             ?? throw new HubException("Chamada não encontrada.");
 
-        if (request.Seen)
+        if (!request.Seen)
         {
-            call.SeenAt ??= DateTimeOffset.UtcNow;
-            call.DeliveredAt ??= call.SeenAt;
-            if (!string.IsNullOrWhiteSpace(request.Response))
-                call.ResponseText = request.Response.Trim();
+            call.DeliveredAt ??= DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+
+            var delivered = new CallStatusDto(
+                call.Id, call.ToPersonId, "delivered",
+                call.DeliveredAt, call.SeenAt, call.ResponseText,
+                call.SentAt, call.MessageTitle);
+            await Clients.Group(GroupFor(call.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, delivered);
+            return;
+        }
+
+        // Já resolvida (outra resposta ganhou a corrida)
+        if (call.SeenAt is not null)
+        {
+            await Clients.Caller.SendAsync(HubEvents.CallDismissed, call.Id);
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        call.SeenAt = now;
+        call.DeliveredAt ??= now;
+        if (!string.IsNullOrWhiteSpace(request.Response))
+            call.ResponseText = request.Response.Trim();
+
+        call.ResponderPersonId = call.ToPersonId;
+        var responder = await db.People.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == call.ToPersonId);
+        var responderName = responder?.FullName;
+
+        Call root = call;
+        var notifyAdm = true;
+        if (call.ParentCallId is int parentId)
+        {
+            CancelEscalation(parentId);
+            root = await db.Calls
+                .Include(c => c.FromPerson)
+                .Include(c => c.ToPerson)
+                .FirstOrDefaultAsync(c => c.Id == parentId)
+                ?? call;
+
+            if (root.SeenAt is null)
+            {
+                root.SeenAt = now;
+                root.DeliveredAt ??= now;
+                root.ResponseText = call.ResponseText;
+                root.ResponderPersonId = call.ToPersonId;
+            }
+            else
+            {
+                // Colaborador já respondeu — só fecha overlays
+                notifyAdm = false;
+            }
         }
         else
         {
-            call.DeliveredAt ??= DateTimeOffset.UtcNow;
+            CancelEscalation(call.Id);
         }
 
         await db.SaveChangesAsync();
 
-        string? responseColor = null;
-        if (request.Seen && !string.IsNullOrWhiteSpace(call.ResponseText))
+        if (notifyAdm)
         {
-            var options = DbSeed.ParseResponses(call.ResponsesJson);
-            responseColor = options
-                .FirstOrDefault(o => string.Equals(o.Label, call.ResponseText, StringComparison.OrdinalIgnoreCase))
-                ?.ColorHex;
+            string? responseColor = null;
+            if (!string.IsNullOrWhiteSpace(root.ResponseText))
+            {
+                var optionsJson = call.ParentCallId is null ? call.ResponsesJson : EscalationResponsesJson;
+                var options = DbSeed.ParseResponses(optionsJson);
+                responseColor = options
+                    .FirstOrDefault(o => string.Equals(o.Label, root.ResponseText, StringComparison.OrdinalIgnoreCase))
+                    ?.ColorHex;
+                if (responseColor is null && call.ParentCallId is not null)
+                    responseColor = "#2ECC71";
+            }
+
+            var status = new CallStatusDto(
+                root.Id,
+                root.ToPersonId,
+                "seen",
+                root.DeliveredAt,
+                root.SeenAt,
+                root.ResponseText,
+                root.SentAt,
+                root.MessageTitle,
+                responseColor,
+                responderName);
+
+            await Clients.Group(GroupFor(root.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, status);
         }
 
-        var status = new CallStatusDto(
-            call.Id,
-            call.ToPersonId,
-            request.Seen ? "seen" : "delivered",
-            call.DeliveredAt,
-            call.SeenAt,
-            call.ResponseText,
-            call.SentAt,
-            call.MessageTitle,
-            responseColor);
+        await DismissCallTreeAsync(root.Id, exceptCallId: call.Id, exceptPersonId: call.ToPersonId);
+    }
 
-        await Clients.Group(GroupFor(call.FromPersonId)).SendAsync(HubEvents.CallStatusChanged, status);
+    private void ScheduleEscalation(int callId)
+    {
+        var cts = new CancellationTokenSource();
+        if (!PendingEscalations.TryAdd(callId, cts))
+        {
+            cts.Dispose();
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(EscalateAfter, cts.Token);
+                await EscalateIfUnansweredAsync(callId);
+            }
+            catch (OperationCanceledException)
+            {
+                // respondido a tempo
+            }
+            finally
+            {
+                if (PendingEscalations.TryRemove(callId, out var removed))
+                    removed.Dispose();
+            }
+        });
+    }
+
+    private static void CancelEscalation(int callId)
+    {
+        if (PendingEscalations.TryRemove(callId, out var cts))
+        {
+            try { cts.Cancel(); } catch { /* ignore */ }
+            cts.Dispose();
+        }
+    }
+
+    private async Task EscalateIfUnansweredAsync(int callId)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var scopedPresence = scope.ServiceProvider.GetRequiredService<PresenceTracker>();
+
+        var call = await scopedDb.Calls
+            .Include(c => c.FromPerson)
+            .Include(c => c.ToPerson).ThenInclude(p => p.Sector)
+            .FirstOrDefaultAsync(c => c.Id == callId);
+        if (call is null || call.SeenAt is not null || call.ParentCallId is not null)
+            return;
+
+        var managers = await scopedDb.People
+            .Where(p => p.IsActive && p.IsManager
+                        && p.SectorId == call.ToPerson.SectorId
+                        && p.Id != call.ToPersonId)
+            .ToListAsync();
+
+        var onlineManagers = managers.Where(m => scopedPresence.IsOnline(m.Id)).ToList();
+        if (onlineManagers.Count == 0)
+        {
+            var unanswered = new CallStatusDto(
+                call.Id, call.ToPersonId, "unanswered",
+                call.DeliveredAt, null, null,
+                call.SentAt, call.MessageTitle);
+            await hub.Clients.Group(GroupFor(call.FromPersonId))
+                .SendAsync(HubEvents.CallStatusChanged, unanswered);
+            return;
+        }
+
+        var info =
+            $"ADM {call.FromPerson.FullName} chamou {call.ToPerson.FullName} e o ADM não obteve resposta.";
+        var responses = DbSeed.ParseResponses(EscalationResponsesJson);
+
+        foreach (var manager in onlineManagers)
+        {
+            var child = new Call
+            {
+                FromPersonId = call.FromPersonId,
+                ToPersonId = manager.Id,
+                ParentCallId = call.Id,
+                MessageTitle = "Escalação — sem resposta",
+                MessageBody = info,
+                BackgroundHex = "#C0392B",
+                ResponsesJson = EscalationResponsesJson,
+                SentAt = DateTimeOffset.UtcNow
+            };
+            scopedDb.Calls.Add(child);
+            await scopedDb.SaveChangesAsync();
+
+            var evt = new CallEventDto(
+                child.Id,
+                call.FromPersonId,
+                call.FromPerson.FullName,
+                manager.Id,
+                child.MessageTitle,
+                child.MessageBody,
+                child.BackgroundHex,
+                responses,
+                child.SentAt,
+                IsEscalation: true,
+                EscalationInfo: info);
+
+            await hub.Clients.Group(GroupFor(manager.Id)).SendAsync(HubEvents.IncomingCall, evt);
+        }
+
+        var escalated = new CallStatusDto(
+            call.Id, call.ToPersonId, "escalated",
+            call.DeliveredAt, null, null,
+            call.SentAt, call.MessageTitle);
+        await hub.Clients.Group(GroupFor(call.FromPersonId))
+            .SendAsync(HubEvents.CallStatusChanged, escalated);
+    }
+
+    /// <summary>Fecha overlays da chamada original e escalações irmãs (exceto quem acabou de responder).</summary>
+    private async Task DismissCallTreeAsync(int rootCallId, int exceptCallId, int exceptPersonId)
+    {
+        await hub.Clients.Group(GroupFor(
+                (await db.Calls.AsNoTracking().FirstAsync(c => c.Id == rootCallId)).ToPersonId))
+            .SendAsync(HubEvents.CallDismissed, rootCallId);
+
+        // Se quem respondeu foi o colaborador Y, o dismiss acima fecha o dele — ok.
+        // Se quem respondeu foi gestor, Y ainda precisa fechar: já enviado.
+        // Gestores (filhos) precisam fechar, exceto o que acabou de responder.
+        var siblings = await db.Calls.AsNoTracking()
+            .Where(c => c.ParentCallId == rootCallId)
+            .Select(c => new { c.Id, c.ToPersonId })
+            .ToListAsync();
+
+        foreach (var s in siblings)
+        {
+            if (s.Id == exceptCallId && s.ToPersonId == exceptPersonId)
+                continue;
+            await hub.Clients.Group(GroupFor(s.ToPersonId)).SendAsync(HubEvents.CallDismissed, s.Id);
+        }
+
+        // Marca irmãos não respondidos como vistos (sem texto) para não re-escalar
+        var unresolved = await db.Calls
+            .Where(c => c.ParentCallId == rootCallId && c.SeenAt == null && c.Id != exceptCallId)
+            .ToListAsync();
+        if (unresolved.Count > 0)
+        {
+            var now = DateTimeOffset.UtcNow;
+            foreach (var u in unresolved)
+            {
+                u.SeenAt = now;
+                u.DeliveredAt ??= now;
+            }
+            await db.SaveChangesAsync();
+        }
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
@@ -365,7 +592,7 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
     private PersonDto ToDto(Person p, bool online) =>
         new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, online,
             presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id),
-            p.LastIpAddress, p.HostName);
+            p.LastIpAddress, p.HostName, p.IsManager);
 
     private static string GroupFor(int personId) => $"person:{personId}";
 }

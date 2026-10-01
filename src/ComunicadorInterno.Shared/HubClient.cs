@@ -14,6 +14,7 @@ public sealed class HubClient : IAsyncDisposable
 
     public event Action<CallEventDto>? IncomingCall;
     public event Action<CallStatusDto>? CallStatusChanged;
+    public event Action<int>? CallDismissed;
     public event Action<PersonDto>? PersonUpserted;
     public event Action<int, bool>? PresenceChanged;
     public event Action<IReadOnlyList<PersonDto>>? PeopleSnapshot;
@@ -34,6 +35,7 @@ public sealed class HubClient : IAsyncDisposable
 
         _hub.On<CallEventDto>(HubEvents.IncomingCall, e => IncomingCall?.Invoke(e));
         _hub.On<CallStatusDto>(HubEvents.CallStatusChanged, e => CallStatusChanged?.Invoke(e));
+        _hub.On<int>(HubEvents.CallDismissed, id => CallDismissed?.Invoke(id));
         _hub.On<PersonDto>(HubEvents.PersonUpserted, e => PersonUpserted?.Invoke(e));
         _hub.On<int, bool>(HubEvents.PresenceChanged, (id, online) => PresenceChanged?.Invoke(id, online));
         _hub.On<List<PersonDto>>(HubEvents.PeopleSnapshot, list => PeopleSnapshot?.Invoke(list));

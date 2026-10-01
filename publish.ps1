@@ -5,7 +5,7 @@ Set-Location $root
 
 $ver = Get-Date -Format "yyyy.MM.dd.HHmm"
 $shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) { $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\') } else { "\\192.168.60.160\Instalacao\ComunicadorInterno" }
-$serverUrl = if ($env:COMUNICADOR_ADVERTISE_URL) { $env:COMUNICADOR_ADVERTISE_URL.TrimEnd('/') } else { "http://192.168.60.60:5050" }
+$serverUrl = if ($env:COMUNICADOR_ADVERTISE_URL) { $env:COMUNICADOR_ADVERTISE_URL.TrimEnd('/') } else { "http://192.168.60.162:5050" }
 # Pasta unica por versao — evita Access Denied se Admin/Client estiverem abertos no .stage antigo
 $stageRoot = Join-Path $root "ComunicadorInterno\.stage\$ver"
 $stageAdmin = Join-Path $stageRoot "Admin"

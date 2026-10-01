@@ -9,7 +9,8 @@ public sealed record RegisterPersonRequest(
     bool AsAdmin,
     bool Reassociate = false,
     string? IpAddress = null,
-    string? HostName = null);
+    string? HostName = null,
+    bool IsManager = false);
 
 public sealed record PersonDto(
     int Id,
@@ -22,7 +23,8 @@ public sealed record PersonDto(
     string? AppVersion = null,
     string? UpdateState = null,
     string? LastIpAddress = null,
-    string? HostName = null);
+    string? HostName = null,
+    bool IsManager = false);
 
 public sealed record AppReleaseDto(string App, string Version, string PackagePath, string? PackageSha256 = null);
 
@@ -49,7 +51,9 @@ public sealed record CallEventDto(
     string MessageBody,
     string BackgroundHex,
     IReadOnlyList<MessageResponseOptionDto> Responses,
-    DateTimeOffset SentAt);
+    DateTimeOffset SentAt,
+    bool IsEscalation = false,
+    string? EscalationInfo = null);
 
 public sealed record CallStatusDto(
     int CallId,
@@ -60,7 +64,8 @@ public sealed record CallStatusDto(
     string? Response,
     DateTimeOffset SentAt,
     string MessageTitle,
-    string? ResponseColorHex = null);
+    string? ResponseColorHex = null,
+    string? ResponderName = null);
 
 public sealed record AckCallRequest(int CallId, bool Seen, string? Response);
 
@@ -74,4 +79,3 @@ public sealed record CallHistoryItemDto(
     string? ResponseText,
     string? FromName = null,
     string? ToName = null);
-

@@ -448,6 +448,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _fullName;
     private string _sectorName;
     private bool _isAdmin;
+    private bool _isManager;
     private string _machineId;
     private string? _appVersion;
     private string? _updateState;
@@ -465,6 +466,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _fullName = dto.FullName;
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
+        _isManager = dto.IsManager;
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _isOnline = dto.IsOnline;
@@ -480,6 +482,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string FullName => _fullName;
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
+    public bool IsManager => _isManager;
 
     public string ResponseHeader => _responseHeader;
     public string ResponseBody => _responseBody;
@@ -538,7 +541,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
         _waiting = false;
         _answered = true;
-        _responseHeader = $"{_fullName} respondeu:";
+        var who = !string.IsNullOrWhiteSpace(status.ResponderName) ? status.ResponderName! : _fullName;
+        _responseHeader = $"{who} respondeu:";
         _responseBody = !string.IsNullOrWhiteSpace(status.Response) ? status.Response! : "Respondido";
         OnPropertyChanged(nameof(ResponseHeader));
         OnPropertyChanged(nameof(ResponseBody));
@@ -576,6 +580,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _fullName = dto.FullName;
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
+        _isManager = dto.IsManager;
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _appVersion = dto.AppVersion;
@@ -586,17 +591,12 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
-        if (_answered)
-        {
-            _responseHeader = $"{_fullName} respondeu:";
-            OnPropertyChanged(nameof(ResponseHeader));
-        }
         NotifyChrome();
     }
 
     public PersonDto ToDto() =>
         new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
-            _lastIp, _hostName);
+            _lastIp, _hostName, IsManager);
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
