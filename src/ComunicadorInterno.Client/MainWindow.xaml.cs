@@ -42,6 +42,7 @@ public partial class MainWindow : Window
 
         _hub.IncomingCall += OnIncomingCall;
         _hub.ConnectionStateChanged += OnConnectionStateChanged;
+        _hub.PersonRemoved += OnPersonRemoved;
         _updater = new ClientSilentUpdater(_hub, () => _identity.PersonId);
         _hub.UpdateAvailable += _updater.OnUpdateAvailable;
 
@@ -56,12 +57,17 @@ public partial class MainWindow : Window
 
     private async Task BootstrapAsync()
     {
+        LocalStore.EnsureHardwareIdentity(_identity);
+        LocalStore.Save(AppName, _identity);
+
         var hasIdentity = !string.IsNullOrWhiteSpace(_identity.FullName)
             && AppConstants.IsAllowedClientSector(_identity.SectorName);
 
         if (!hasIdentity)
         {
-            ShowSetup();
+            // Tenta recuperar cadastro pelo MAC antes de mostrar setup
+            GoBackground();
+            await StartConnectLoopAsync();
             return;
         }
 
@@ -103,14 +109,37 @@ public partial class MainWindow : Window
 
                     LocalStore.Save(AppName, _identity);
                     await _hub.ConnectAsync(url, ct);
-                    var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                        _identity.MachineId,
-                        _identity.FullName!,
-                        _identity.SectorName!,
-                        AsAdmin: false), AppVersion.Current, ct);
+
+                    if (string.IsNullOrWhiteSpace(_identity.FullName)
+                        || !AppConstants.IsAllowedClientSector(_identity.SectorName))
+                    {
+                        var known = await _hub.FindByMachineAsync(_identity.MachineId, ct);
+                        if (known is null || known.IsAdmin)
+                        {
+                            Dispatcher.Invoke(ShowSetup);
+                            return;
+                        }
+
+                        _identity.FullName = known.FullName;
+                        _identity.SectorName = known.SectorName;
+                        _identity.PersonId = known.Id;
+                        LocalStore.Save(AppName, _identity);
+                    }
+
+                    var me = await _hub.RegisterAsync(
+                        RegisterRequestFactory.FromIdentity(
+                            _identity,
+                            _identity.FullName!,
+                            _identity.SectorName!,
+                            asAdmin: false,
+                            reassociate: _identity.PendingReassociate),
+                        AppVersion.Current, ct);
                     _identity.PersonId = me.Id;
                     _identity.SectorName = me.SectorName;
                     _identity.FullName = me.FullName;
+                    _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
+                    _identity.HostName = me.HostName ?? _identity.HostName;
+                    _identity.PendingReassociate = false;
                     LocalStore.Save(AppName, _identity);
                     try { await _hub.ReportUpdateStateAsync(me.Id, "ok", ct); } catch { /* ignore */ }
                     GoBackground();
@@ -126,6 +155,11 @@ public partial class MainWindow : Window
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
+                    return;
+                }
+                catch (Exception ex) when (IsRemovedByAdmin(ex))
+                {
+                    Dispatcher.Invoke(HandleRemovedByAdmin);
                     return;
                 }
                 catch
@@ -203,12 +237,43 @@ public partial class MainWindow : Window
 
         _identity.FullName = name;
         _identity.SectorName = sector;
+        _identity.PendingReassociate = true;
         LocalStore.Save(AppName, _identity);
 
         GoBackground();
         _announcedOnline = false;
         _announcedSearch = false;
         await StartConnectLoopAsync();
+    }
+
+    private void OnPersonRemoved(int personId) =>
+        Dispatcher.Invoke(() =>
+        {
+            if (_identity.PersonId != personId)
+                return;
+            HandleRemovedByAdmin();
+        });
+
+    private void HandleRemovedByAdmin()
+    {
+        _connectCts?.Cancel();
+        _identity.PersonId = null;
+        _identity.FullName = null;
+        _identity.SectorName = null;
+        _identity.PendingReassociate = false;
+        LocalStore.Save(AppName, _identity);
+        _announcedOnline = false;
+        _ = _hub.DisposeAsync().AsTask();
+        ShowSetup();
+        SetupStatus.Text = "Removido pelo administrador. Cadastre-se novamente ou reinstale o cliente.";
+    }
+
+    private static bool IsRemovedByAdmin(Exception ex)
+    {
+        var msg = ex.Message ?? "";
+        return msg.Contains("removida pelo administrador", StringComparison.OrdinalIgnoreCase)
+               || (ex.InnerException?.Message?.Contains("removida pelo administrador",
+                       StringComparison.OrdinalIgnoreCase) ?? false);
     }
 
     private void OnIncomingCall(CallEventDto call) =>

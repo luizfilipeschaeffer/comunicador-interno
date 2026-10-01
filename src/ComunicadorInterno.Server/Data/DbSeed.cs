@@ -108,6 +108,27 @@ public static class DbSeed
                 )
                 """);
         }
+
+        if (await TableExistsAsync(db, "People"))
+        {
+            if (!await HasColumnAsync(db, "People", "MacAddress"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "MacAddress" TEXT NOT NULL DEFAULT ''""");
+            if (!await HasColumnAsync(db, "People", "LastIpAddress"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "LastIpAddress" TEXT NULL""");
+            if (!await HasColumnAsync(db, "People", "HostName"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "HostName" TEXT NULL""");
+            if (!await HasColumnAsync(db, "People", "LastSeenAt"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "LastSeenAt" TEXT NULL""");
+
+            // Backfill MAC a partir do MachineId quando ainda vazio
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                UPDATE "People"
+                SET "MacAddress" = "MachineId"
+                WHERE ("MacAddress" IS NULL OR "MacAddress" = '')
+                  AND length("MachineId") = 12
+                """);
+        }
     }
 
     private static async Task<bool> TableExistsAsync(AppDbContext db, string table)

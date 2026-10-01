@@ -96,6 +96,17 @@
                                                         </Ellipse.Style>
                                                     </Ellipse>
                                                     <Button DockPanel.Dock="Right"
+                                                            Content="Remover"
+                                                            FontSize="14"
+                                                            Padding="10,4"
+                                                            Margin="8,0,0,0"
+                                                            Cursor="Hand"
+                                                            Click="RemovePerson_Click"
+                                                            Tag="{Binding}"
+                                                            Background="#5C1A1A"
+                                                            Foreground="{StaticResource TextBrush}"
+                                                            BorderThickness="0"/>
+                                                    <Button DockPanel.Dock="Right"
                                                             Content="Histórico"
                                                             FontSize="14"
                                                             Padding="10,4"
@@ -112,6 +123,9 @@
                                                 </DockPanel>
                                                 <TextBlock Text="{Binding FullName}" FontSize="20" FontWeight="SemiBold"
                                                            Foreground="{StaticResource TextBrush}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding EquipmentLabel}" FontSize="13"
+                                                           Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"
+                                                           TextWrapping="Wrap"/>
                                                 <TextBlock Text="{Binding StatusLabel}" FontSize="17" FontWeight="SemiBold"
                                                            Foreground="{StaticResource TextBrush}" Margin="0,10,0,0"
                                                            TextWrapping="Wrap"/>

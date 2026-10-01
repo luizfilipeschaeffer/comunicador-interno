@@ -19,6 +19,7 @@ public sealed class HubClient : IAsyncDisposable
     public event Action<IReadOnlyList<PersonDto>>? PeopleSnapshot;
     public event Action<string>? ConnectionStateChanged;
     public event Action<UpdateAvailableDto>? UpdateAvailable;
+    public event Action<int>? PersonRemoved;
 
     public async Task ConnectAsync(string httpBaseUrl, CancellationToken ct = default)
     {
@@ -37,6 +38,7 @@ public sealed class HubClient : IAsyncDisposable
         _hub.On<int, bool>(HubEvents.PresenceChanged, (id, online) => PresenceChanged?.Invoke(id, online));
         _hub.On<List<PersonDto>>(HubEvents.PeopleSnapshot, list => PeopleSnapshot?.Invoke(list));
         _hub.On<UpdateAvailableDto>(HubEvents.UpdateAvailable, u => UpdateAvailable?.Invoke(u));
+        _hub.On<int>(HubEvents.PersonRemoved, id => PersonRemoved?.Invoke(id));
 
         _hub.Reconnecting += _ =>
         {
@@ -63,7 +65,8 @@ public sealed class HubClient : IAsyncDisposable
     {
         EnsureHub();
         _appVersion = appVersion ?? AppVersion.Current;
-        Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, ct);
+        Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
+        // IP/hostname já vão no RegisterPerson; Join só snapshot + presença
         await JoinAsync(Me.Id, _appVersion, ct);
         return Me;
     }
@@ -72,11 +75,21 @@ public sealed class HubClient : IAsyncDisposable
     {
         EnsureHub();
         _appVersion = appVersion ?? _appVersion ?? AppVersion.Current;
-        await _hub!.InvokeAsync("Join", personId, _appVersion, ct);
+        try
+        {
+            await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
+        }
+        catch
+        {
+            // Servidor bem antigo: só personId
+            await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+        }
+
         if (Me is null || Me.Id != personId)
         {
             Me = new PersonDto(personId, Me?.FullName ?? "", Me?.MachineId ?? "", Me?.SectorId ?? 0,
-                Me?.SectorName ?? "", Me?.IsAdmin ?? false, true, _appVersion, Me?.UpdateState);
+                Me?.SectorName ?? "", Me?.IsAdmin ?? false, true, _appVersion, Me?.UpdateState,
+                Me?.LastIpAddress, Me?.HostName);
         }
         else
         {
@@ -84,22 +97,41 @@ public sealed class HubClient : IAsyncDisposable
         }
     }
 
+    public async Task<PersonDto?> FindByMachineAsync(string machineId, CancellationToken ct = default)
+    {
+        EnsureHub();
+        try
+        {
+            return await _hub!.InvokeAsync<PersonDto?>("FindByMachine", machineId, cancellationToken: ct);
+        }
+        catch
+        {
+            return null; // servidor antigo sem o método
+        }
+    }
+
     public Task ReportUpdateStateAsync(int personId, string state, CancellationToken ct = default)
     {
         EnsureHub();
-        return _hub!.InvokeAsync("ReportUpdateState", personId, state, ct);
+        return _hub!.InvokeAsync("ReportUpdateState", personId, state, cancellationToken: ct);
+    }
+
+    public Task RemovePersonAsync(int personId, int byAdminPersonId, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync("RemovePerson", personId, byAdminPersonId, cancellationToken: ct);
     }
 
     public Task<CallEventDto> SendCallAsync(SendCallRequest request, CancellationToken ct = default)
     {
         EnsureHub();
-        return _hub!.InvokeAsync<CallEventDto>("SendCall", request, ct);
+        return _hub!.InvokeAsync<CallEventDto>("SendCall", request, cancellationToken: ct);
     }
 
     public Task AckCallAsync(int callId, bool seen, string? response = null, CancellationToken ct = default)
     {
         EnsureHub();
-        return _hub!.InvokeAsync("AckCall", new AckCallRequest(callId, seen, response), ct);
+        return _hub!.InvokeAsync("AckCall", new AckCallRequest(callId, seen, response), cancellationToken: ct);
     }
 
     public async Task<IReadOnlyList<MessageTemplateDto>> GetTemplatesAsync(CancellationToken ct = default)

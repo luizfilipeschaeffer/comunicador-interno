@@ -101,6 +101,27 @@ Copy-LocalBestEffort (Join-Path $stageRoot "Client\ComunicadorInterno.Client.exe
 $adminPath = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" "$stageRoot\Admin" $ver
 $clientPath = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" "$stageRoot\Client" $ver
 
+$installSrc = Join-Path $root "install.ps1"
+$installCmdSrc = Join-Path $root "install.cmd"
+$installDest = Join-Path $shareRoot "install.ps1"
+$installCmdDest = Join-Path $shareRoot "install.cmd"
+if (-not (Test-Path $installSrc)) {
+    throw "install.ps1 nao encontrado: $installSrc"
+}
+if (-not (Test-Path $installCmdSrc)) {
+    throw "install.cmd nao encontrado: $installCmdSrc"
+}
+Copy-Item -Path $installSrc -Destination $installDest -Force
+Copy-Item -Path $installCmdSrc -Destination $installCmdDest -Force
+$howToSrc = Join-Path $root "COMO-INSTALAR.txt"
+$howToDest = Join-Path $shareRoot "COMO-INSTALAR.txt"
+if (Test-Path $howToSrc) {
+    Copy-Item -Path $howToSrc -Destination $howToDest -Force
+    Write-Host "Install: $howToDest"
+}
+Write-Host "Install: $installDest"
+Write-Host "Install: $installCmdDest"
+
 Register-Release "admin" $ver $adminPath
 Register-Release "client" $ver $clientPath
 
@@ -110,6 +131,8 @@ Write-Host "  stage:  ComunicadorInterno\.stage\Admin\ComunicadorInterno.Admin.e
 Write-Host "  stage:  ComunicadorInterno\.stage\Client\ComunicadorInterno.Client.exe"
 Write-Host "  Share:  $adminPath"
 Write-Host "  Share:  $clientPath"
+Write-Host "  Share:  $installDest"
+Write-Host "  Share:  $installCmdDest"
 Write-Host ""
 Write-Host "Producao (Portainer/Linux): docker compose up -d / GitOps"
 Write-Host "Dev Windows Desktop:       .\start-server.ps1"

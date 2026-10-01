@@ -20,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<Person>(e =>
         {
             e.HasIndex(x => x.MachineId).IsUnique();
+            e.HasIndex(x => x.MacAddress);
             e.HasOne(x => x.Sector).WithMany(x => x.People).HasForeignKey(x => x.SectorId);
         });
 

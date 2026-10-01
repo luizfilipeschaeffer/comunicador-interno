@@ -152,7 +152,7 @@ internal static class ClientCli
         StopInstalledInstance();
         CopyInstalledExe(sourceExe, ClientServiceConstants.InstalledExePath);
 
-        var seed = new { FullName = name.Trim(), SectorName = sector.Trim() };
+        var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true };
         File.WriteAllText(ClientServiceConstants.SeedIdentityPath,
             JsonSerializer.Serialize(seed, JsonOptions));
 

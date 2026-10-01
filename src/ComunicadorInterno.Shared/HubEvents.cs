@@ -8,4 +8,5 @@ public static class HubEvents
     public const string PresenceChanged = "PresenceChanged";
     public const string PeopleSnapshot = "PeopleSnapshot";
     public const string UpdateAvailable = "UpdateAvailable";
+    public const string PersonRemoved = "PersonRemoved";
 }

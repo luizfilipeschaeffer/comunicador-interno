@@ -13,6 +13,9 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         if (string.IsNullOrWhiteSpace(request.MachineId) || string.IsNullOrWhiteSpace(request.FullName))
             throw new HubException("Nome e MachineId são obrigatórios.");
 
+        var machineId = request.MachineId.Trim().ToUpperInvariant();
+        var mac = machineId;
+
         var sectorName = request.AsAdmin
             ? AppConstants.AdminSectorName
             : request.SectorName.Trim();
@@ -52,18 +55,31 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         }
 
         var person = await db.People.Include(p => p.Sector)
-            .FirstOrDefaultAsync(p => p.MachineId == request.MachineId);
+            .FirstOrDefaultAsync(p => p.MachineId == machineId || p.MacAddress == mac);
 
         if (person is null)
         {
             person = new Person
             {
-                MachineId = request.MachineId.Trim(),
+                MachineId = machineId,
+                MacAddress = mac,
                 FullName = request.FullName.Trim(),
                 SectorId = sector.Id,
                 Sector = sector
             };
             db.People.Add(person);
+        }
+        else if (!person.IsActive)
+        {
+            if (!request.Reassociate)
+                throw new HubException(
+                    "Esta estação foi removida pelo administrador. Reinstale o cliente ou cadastre-se novamente.");
+
+            person.FullName = request.FullName.Trim();
+            person.SectorId = sector.Id;
+            person.Sector = sector;
+            person.UpdatedAt = DateTimeOffset.UtcNow;
+            person.IsActive = true;
         }
         else
         {
@@ -74,6 +90,7 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             person.IsActive = true;
         }
 
+        ApplyHardware(person, machineId, mac, request.IpAddress, request.HostName);
         await db.SaveChangesAsync();
         await db.Entry(person).Reference(p => p.Sector).LoadAsync();
 
@@ -83,6 +100,17 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
         await Clients.Others.SendAsync(HubEvents.PresenceChanged, person.Id, true);
         return dto;
+    }
+
+    public async Task<PersonDto?> FindByMachine(string machineId)
+    {
+        var key = (machineId ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.IsActive && (p.MachineId == key || p.MacAddress == key));
+        return person is null ? null : ToDto(person, presence.IsOnline(person.Id));
     }
 
     public async Task Join(int personId, string? appVersion = null)
@@ -108,6 +136,17 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             await MaybeOfferClientUpdateAsync(appVersion);
     }
 
+    private static void ApplyHardware(Person person, string machineId, string mac, string? ip, string? hostName)
+    {
+        person.MachineId = machineId;
+        person.MacAddress = string.IsNullOrWhiteSpace(person.MacAddress) ? mac : mac;
+        if (!string.IsNullOrWhiteSpace(ip))
+            person.LastIpAddress = ip.Trim();
+        if (!string.IsNullOrWhiteSpace(hostName))
+            person.HostName = hostName.Trim();
+        person.LastSeenAt = DateTimeOffset.UtcNow;
+    }
+
     public async Task ReportUpdateState(int personId, string state)
     {
         var person = await db.People.Include(p => p.Sector)
@@ -117,6 +156,38 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         presence.SetUpdateState(personId, state);
         var dto = ToDto(person, presence.IsOnline(personId));
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
+    }
+
+    public async Task RemovePerson(int personId, int byAdminPersonId)
+    {
+        var admin = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Administrador não encontrado.");
+
+        if (!admin.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode remover colaboradores.");
+
+        if (personId == byAdminPersonId)
+            throw new HubException("Não é possível remover a si mesmo.");
+
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
+            ?? throw new HubException("Colaborador não encontrado.");
+
+        if (person.Sector.IsAdmin)
+            throw new HubException("Não é possível remover um administrador por aqui.");
+
+        person.IsActive = false;
+        person.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+
+        var connections = presence.GetConnections(personId).ToList();
+        await Clients.All.SendAsync(HubEvents.PersonRemoved, personId);
+        await Clients.All.SendAsync(HubEvents.PresenceChanged, personId, false);
+
+        // Desconecta o agente removido — ele só volta após novo cadastro/reinstall
+        foreach (var connectionId in connections)
+            presence.SetOffline(connectionId);
     }
 
     public async Task<CallEventDto> SendCall(SendCallRequest request)
@@ -274,7 +345,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
 
     private PersonDto ToDto(Person p, bool online) =>
         new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, online,
-            presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id));
+            presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id),
+            p.LastIpAddress, p.HostName);
 
     private static string GroupFor(int personId) => $"person:{personId}";
 }

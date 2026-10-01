@@ -15,6 +15,10 @@ public class Person
     public int Id { get; set; }
     public string FullName { get; set; } = "";
     public string MachineId { get; set; } = "";
+    public string MacAddress { get; set; } = "";
+    public string? LastIpAddress { get; set; }
+    public string? HostName { get; set; }
+    public DateTimeOffset? LastSeenAt { get; set; }
     public int SectorId { get; set; }
     public Sector Sector { get; set; } = null!;
     public bool IsActive { get; set; } = true;

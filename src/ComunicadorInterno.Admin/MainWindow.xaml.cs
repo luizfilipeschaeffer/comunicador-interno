@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         _hub.CallStatusChanged += OnCallStatus;
         _hub.PersonUpserted += OnPersonUpserted;
         _hub.PresenceChanged += OnPresence;
+        _hub.PersonRemoved += OnPersonRemoved;
         _hub.PeopleSnapshot += OnSnapshot;
         _hub.ConnectionStateChanged += s => Dispatcher.Invoke(() =>
         {
@@ -54,11 +55,42 @@ public partial class MainWindow : Window
     private async Task BootstrapAsync()
     {
         ApplyAutostart(_identity.StartWithWindows);
+        LocalStore.EnsureHardwareIdentity(_identity);
+        LocalStore.Save(AppName, _identity);
 
-        if (_identity.PersonId is null || string.IsNullOrWhiteSpace(_identity.FullName))
+        var url = await ResolveServerUrlAsync();
+        if (url is null)
         {
+            SetupStatus.Text = "Servidor não encontrado na LAN.";
             SetupPanel.Visibility = Visibility.Visible;
             return;
+        }
+
+        // Sem nome local: tenta recuperar pelo MAC no servidor
+        if (string.IsNullOrWhiteSpace(_identity.FullName))
+        {
+            try
+            {
+                await _hub.ConnectAsync(url);
+                var known = await _hub.FindByMachineAsync(_identity.MachineId);
+                if (known is not null && known.IsAdmin)
+                {
+                    _identity.FullName = known.FullName;
+                    _identity.SectorName = known.SectorName;
+                    _identity.PersonId = known.Id;
+                    LocalStore.Save(AppName, _identity);
+                }
+                else
+                {
+                    SetupPanel.Visibility = Visibility.Visible;
+                    return;
+                }
+            }
+            catch
+            {
+                SetupPanel.Visibility = Visibility.Visible;
+                return;
+            }
         }
 
         SetupPanel.Visibility = Visibility.Collapsed;
@@ -66,31 +98,26 @@ public partial class MainWindow : Window
         WindowState = WindowState.Minimized;
         Hide();
 
-        var url = await ResolveServerUrlAsync();
-        if (url is null)
-        {
-            SetupStatus.Text = "Servidor não encontrado na LAN.";
-            SetupPanel.Visibility = Visibility.Visible;
-            Show();
-            WindowState = WindowState.Normal;
-            return;
-        }
-
         try
         {
-            await _hub.ConnectAsync(url);
-            await _hub.JoinAsync(_identity.PersonId.Value, AppVersion.Current);
-            // Refresh Me via re-register to sync sector/name
-            var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                _identity.MachineId, _identity.FullName!, AppConstants.AdminSectorName, true),
+            if (!_hub.IsConnected)
+                await _hub.ConnectAsync(url);
+
+            // Register por MAC (atualiza IP) — se PersonId fantasma, Register recria vínculo
+            var me = await _hub.RegisterAsync(
+                RegisterRequestFactory.FromIdentity(
+                    _identity, _identity.FullName!, AppConstants.AdminSectorName, asAdmin: true),
                 AppVersion.Current);
             _identity.PersonId = me.Id;
+            _identity.FullName = me.FullName;
+            _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
+            _identity.HostName = me.HostName ?? _identity.HostName;
             LocalStore.Save(AppName, _identity);
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
         }
         catch (Exception ex)
         {
-            SetupStatus.Text = "Falha ao conectar: " + ex.Message;
+            SetupStatus.Text = "Falha ao conectar: " + HubError.Describe(ex);
             SetupPanel.Visibility = Visibility.Visible;
             Show();
             WindowState = WindowState.Normal;
@@ -146,13 +173,16 @@ public partial class MainWindow : Window
         {
             SetupStatus.Text = "Conectando...";
             await _hub.ConnectAsync(url);
-            var me = await _hub.RegisterAsync(new RegisterPersonRequest(
-                _identity.MachineId, name, AppConstants.AdminSectorName, true),
+            var me = await _hub.RegisterAsync(
+                RegisterRequestFactory.FromIdentity(
+                    _identity, name, AppConstants.AdminSectorName, asAdmin: true),
                 AppVersion.Current);
 
             _identity.FullName = me.FullName;
             _identity.SectorName = me.SectorName;
             _identity.PersonId = me.Id;
+            _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
+            _identity.HostName = me.HostName ?? _identity.HostName;
             _identity.StartWithWindows = StartWithWindowsCheck.IsChecked == true;
             LocalStore.Save(AppName, _identity);
             ApplyAutostart(_identity.StartWithWindows);
@@ -165,7 +195,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            SetupStatus.Text = ex.Message;
+            SetupStatus.Text = HubError.Describe(ex);
         }
     }
 
@@ -174,6 +204,9 @@ public partial class MainWindow : Window
 
     private void OnPersonUpserted(PersonDto person) =>
         Dispatcher.Invoke(() => UpsertPerson(person));
+
+    private void OnPersonRemoved(int personId) =>
+        Dispatcher.Invoke(() => RemovePersonFromUi(personId));
 
     private void OnPresence(int personId, bool online) =>
         Dispatcher.Invoke(() =>
@@ -243,6 +276,56 @@ public partial class MainWindow : Window
         var idx = sector.People.ToList().FindIndex(p => string.Compare(p.FullName, person.FullName, StringComparison.OrdinalIgnoreCase) > 0);
         if (idx < 0) sector.People.Add(card);
         else sector.People.Insert(idx, card);
+    }
+
+    private void RemovePersonFromUi(int personId)
+    {
+        if (!_people.Remove(personId, out var card))
+            return;
+
+        foreach (var sector in _sectors.ToList())
+        {
+            if (sector.People.Remove(card) && sector.People.Count == 0)
+                _sectors.Remove(sector);
+        }
+    }
+
+    private async void RemovePerson_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { Tag: PersonCardVm card })
+            return;
+        if (_identity.PersonId is null)
+            return;
+        if (card.Id == _identity.PersonId)
+        {
+            System.Windows.MessageBox.Show("Não é possível remover a si mesmo.", "Comunicador Interno — Admin");
+            return;
+        }
+
+        if (card.IsAdmin)
+        {
+            System.Windows.MessageBox.Show("Não é possível remover um administrador.", "Comunicador Interno — Admin");
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            $"Remover {card.FullName} do painel?\n\nA estação só volta a aparecer após novo cadastro ou reinstalação.",
+            "Remover colaborador",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            await _hub.RemovePersonAsync(card.Id, _identity.PersonId.Value);
+            RemovePersonFromUi(card.Id);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(ex.Message, "Comunicador Interno — Admin");
+        }
     }
 
     private async void PersonCard_Click(object sender, MouseButtonEventArgs e)
@@ -439,6 +522,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string? _responseColorHex;
     private string? _updateState;
     private string? _appVersion;
+    private string? _lastIp;
+    private string? _hostName;
     private System.Windows.Threading.DispatcherTimer? _responseColorTimer;
 
     public PersonCardVm(PersonDto dto)
@@ -452,6 +537,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _isOnline = dto.IsOnline;
         _appVersion = dto.AppVersion;
         _updateState = NormalizeUpdateState(dto.UpdateState);
+        _lastIp = dto.LastIpAddress;
+        _hostName = dto.HostName;
         _presenceLabel = PresenceText(_isOnline, _updateState);
         _statusLabel = "Sem mensagens recentes";
         _detailLabel = "";
@@ -463,6 +550,19 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string FullName => _fullName;
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
+
+    public string EquipmentLabel
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_lastIp))
+                parts.Add(_lastIp!);
+            if (!string.IsNullOrWhiteSpace(_hostName))
+                parts.Add(_hostName!);
+            return parts.Count == 0 ? "" : string.Join(" · ", parts);
+        }
+    }
 
     public System.Windows.Media.Brush CardBackground
     {
@@ -582,10 +682,13 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         SectorId = dto.SectorId;
         _appVersion = dto.AppVersion;
         _updateState = NormalizeUpdateState(dto.UpdateState);
+        _lastIp = dto.LastIpAddress;
+        _hostName = dto.HostName;
         _isOnline = dto.IsOnline;
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
+        OnPropertyChanged(nameof(EquipmentLabel));
         OnPropertyChanged(nameof(CardBackground));
         RefreshPresenceLabel();
         if (!_hasCallActivity)
@@ -596,7 +699,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     }
 
     public PersonDto ToDto() =>
-        new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState);
+        new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
+            _lastIp, _hostName);
 
     private void RefreshPresenceLabel() =>
         PresenceLabel = PresenceText(_isOnline, _updateState);

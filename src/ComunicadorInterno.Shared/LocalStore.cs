@@ -4,13 +4,17 @@ namespace ComunicadorInterno.Shared;
 
 public sealed class LocalIdentity
 {
-    public string MachineId { get; set; } = Guid.NewGuid().ToString("N");
+    public string MachineId { get; set; } = "";
     public int? PersonId { get; set; }
     public string? FullName { get; set; }
     public string? SectorName { get; set; }
     public string? PreferredInstanceId { get; set; }
     public string? ManualServerUrl { get; set; }
     public bool StartWithWindows { get; set; } = true;
+    /// <summary>True após install/seed — permite reativar pessoa removida no servidor.</summary>
+    public bool PendingReassociate { get; set; }
+    public string? LastIpAddress { get; set; }
+    public string? HostName { get; set; }
 }
 
 public static class LocalStore
@@ -30,23 +34,43 @@ public static class LocalStore
     public static LocalIdentity Load(string appName)
     {
         var path = Path.Combine(GetFolder(appName), "identity.json");
+        LocalIdentity identity;
         if (!File.Exists(path))
-            return new LocalIdentity();
+        {
+            identity = new LocalIdentity();
+        }
+        else
+        {
+            try
+            {
+                var json = File.ReadAllText(path);
+                identity = JsonSerializer.Deserialize<LocalIdentity>(json, JsonOptions) ?? new LocalIdentity();
+            }
+            catch
+            {
+                identity = new LocalIdentity();
+            }
+        }
 
-        try
-        {
-            var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<LocalIdentity>(json, JsonOptions) ?? new LocalIdentity();
-        }
-        catch
-        {
-            return new LocalIdentity();
-        }
+        EnsureHardwareIdentity(identity);
+        Save(appName, identity);
+        return identity;
     }
 
     public static void Save(string appName, LocalIdentity identity)
     {
+        EnsureHardwareIdentity(identity);
         var path = Path.Combine(GetFolder(appName), "identity.json");
         File.WriteAllText(path, JsonSerializer.Serialize(identity, JsonOptions));
+    }
+
+    /// <summary>Garante MachineId=MAC e atualiza IP/hostname locais.</summary>
+    public static void EnsureHardwareIdentity(LocalIdentity identity)
+    {
+        var hw = HardwareId.Get();
+        if (!HardwareId.IsMacMachineId(identity.MachineId))
+            identity.MachineId = hw.MacAddress;
+        identity.LastIpAddress = hw.IpAddress ?? identity.LastIpAddress;
+        identity.HostName = hw.HostName;
     }
 }

@@ -83,6 +83,8 @@ public partial class App : System.Windows.Application
             // Sempre aplica nome/setor do seed (reinstall / primeira vez)
             identity.FullName = name.Trim();
             identity.SectorName = sector.Trim();
+            if (root.TryGetProperty("Reassociate", out var re) && re.ValueKind is JsonValueKind.True)
+                identity.PendingReassociate = true;
             LocalStore.Save("Client", identity);
         }
         catch

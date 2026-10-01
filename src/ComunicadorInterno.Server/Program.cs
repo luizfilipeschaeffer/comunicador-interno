@@ -48,7 +48,8 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
         .ToListAsync();
     return Results.Ok(people.Select(p =>
         new PersonDto(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin,
-            presence.IsOnline(p.Id), presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id))));
+            presence.IsOnline(p.Id), presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id),
+            p.LastIpAddress, p.HostName)));
 });
 
 app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>

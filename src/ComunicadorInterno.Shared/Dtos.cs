@@ -6,7 +6,10 @@ public sealed record RegisterPersonRequest(
     string MachineId,
     string FullName,
     string SectorName,
-    bool AsAdmin);
+    bool AsAdmin,
+    bool Reassociate = false,
+    string? IpAddress = null,
+    string? HostName = null);
 
 public sealed record PersonDto(
     int Id,
@@ -17,7 +20,9 @@ public sealed record PersonDto(
     bool IsAdmin,
     bool IsOnline,
     string? AppVersion = null,
-    string? UpdateState = null);
+    string? UpdateState = null,
+    string? LastIpAddress = null,
+    string? HostName = null);
 
 public sealed record AppReleaseDto(string App, string Version, string PackagePath);
 
