@@ -106,7 +106,7 @@ public partial class MainWindow : Window
             // Register por MAC (atualiza IP) — se PersonId fantasma, Register recria vínculo
             var me = await _hub.RegisterAsync(
                 RegisterRequestFactory.FromIdentity(
-                    _identity, _identity.FullName!, AppConstants.AdminSectorName, asAdmin: true),
+                    _identity, _identity.FullName!, AppConstants.AdminSectorName, asAdmin: true, reassociate: true),
                 AppVersion.Current);
             _identity.PersonId = me.Id;
             _identity.FullName = me.FullName;
@@ -175,7 +175,7 @@ public partial class MainWindow : Window
             await _hub.ConnectAsync(url);
             var me = await _hub.RegisterAsync(
                 RegisterRequestFactory.FromIdentity(
-                    _identity, name, AppConstants.AdminSectorName, asAdmin: true),
+                    _identity, name, AppConstants.AdminSectorName, asAdmin: true, reassociate: true),
                 AppVersion.Current);
 
             _identity.FullName = me.FullName;
@@ -303,17 +303,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (card.IsAdmin)
-        {
-            System.Windows.MessageBox.Show("Não é possível remover um administrador.", "Comunicador Interno — Admin");
-            return;
-        }
-
         var confirm = System.Windows.MessageBox.Show(
-            $"Remover {card.FullName} do painel?\n\nA estação só volta a aparecer após novo cadastro ou reinstalação.",
-            "Remover colaborador",
+            $"Tem certeza que deseja remover {card.FullName}?\n\n" +
+            "O colaborador some do painel e só volta após novo cadastro ou reinstalação do cliente.",
+            "Confirmar exclusão",
             MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
         if (confirm != MessageBoxResult.Yes)
             return;
 

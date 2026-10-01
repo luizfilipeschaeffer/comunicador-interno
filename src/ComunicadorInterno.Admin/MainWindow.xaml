@@ -96,16 +96,19 @@
                                                         </Ellipse.Style>
                                                     </Ellipse>
                                                     <Button DockPanel.Dock="Right"
-                                                            Content="Remover"
-                                                            FontSize="14"
-                                                            Padding="10,4"
-                                                            Margin="8,0,0,0"
+                                                            Content="×"
+                                                            ToolTip="Remover colaborador"
+                                                            Width="22" Height="22"
+                                                            FontSize="12" FontWeight="SemiBold"
+                                                            Padding="0"
+                                                            Margin="6,0,0,0"
                                                             Cursor="Hand"
                                                             Click="RemovePerson_Click"
                                                             Tag="{Binding}"
-                                                            Background="#5C1A1A"
-                                                            Foreground="{StaticResource TextBrush}"
-                                                            BorderThickness="0"/>
+                                                            Background="Transparent"
+                                                            Foreground="{StaticResource MutedBrush}"
+                                                            BorderThickness="0"
+                                                            Opacity="0.55"/>
                                                     <Button DockPanel.Dock="Right"
                                                             Content="Histórico"
                                                             FontSize="14"

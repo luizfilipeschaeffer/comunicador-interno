@@ -133,8 +133,7 @@ internal static class ClientCli
     {
         RequireAdmin();
         if (!ClientServiceConstants.ValidateKey(key))
-            throw new InvalidOperationException(
-                $"Informe --key com o segredo do dia (dia × mês × ano). Hoje: {ClientServiceConstants.TodaySecret}");
+            throw new InvalidOperationException("Token inválido.");
 
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(sector))
             throw new InvalidOperationException(
@@ -230,7 +229,7 @@ internal static class ClientCli
 
         throw new InvalidOperationException(
             "Não foi possível atualizar o executável (ainda em uso). " +
-            "Tente: .\\ComunicadorInterno.Client.exe --stop --key <segredo do dia> e instale de novo. " +
+            "Tente: .\\ComunicadorInterno.Client.exe --stop --key <token> e instale de novo. " +
             (last?.Message ?? ""));
     }
 
@@ -302,8 +301,7 @@ internal static class ClientCli
     private static void RequireKey(string? key)
     {
         if (!ClientServiceConstants.ValidateKey(key))
-            throw new InvalidOperationException(
-                $"Informe --key com o segredo do dia (dia × mês × ano). Hoje: {ClientServiceConstants.TodaySecret}");
+            throw new InvalidOperationException("Token inválido.");
     }
 
     private static void RequireAdmin()

@@ -113,7 +113,7 @@ if ($proc.ExitCode -eq 0) {
 else {
     Write-Host ""
     Write-Host ("FALHA - codigo de saida " + $proc.ExitCode + ".") -ForegroundColor Red
-    Write-Host "Confira o token do dia (dia x mes x ano) e tente novamente."
+    Write-Host "Token invalido. Tente novamente."
 }
 
 Write-Host ""

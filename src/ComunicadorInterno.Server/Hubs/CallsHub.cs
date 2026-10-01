@@ -174,9 +174,6 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Colaborador não encontrado.");
 
-        if (person.Sector.IsAdmin)
-            throw new HubException("Não é possível remover um administrador por aqui.");
-
         person.IsActive = false;
         person.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();

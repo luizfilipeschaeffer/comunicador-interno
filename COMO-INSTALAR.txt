@@ -11,7 +11,7 @@ Ou, se preferir o script PowerShell:
 O instalador pede, nesta ordem:
   1) numero do setor (1 = Suporte, 2 = Desenvolvimento)
   2) nome do colaborador
-  3) token (segredo do dia: dia x mes x ano)
+  3) TOKEN
 
 O executavel usado e:
   \\192.168.60.160\Instalacao\ComunicadorInterno\Client\ComunicadorInterno.Client.exe
