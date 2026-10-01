@@ -96,8 +96,8 @@ public partial class MainWindow : Window
 
         SetupPanel.Visibility = Visibility.Collapsed;
         HelloText.Text = $"Olá, {_identity.FullName}";
-        WindowState = WindowState.Minimized;
-        Hide();
+        WindowState = WindowState.Normal;
+        Show();
 
         try
         {
@@ -190,8 +190,8 @@ public partial class MainWindow : Window
 
             HelloText.Text = $"Olá, {me.FullName}";
             SetupPanel.Visibility = Visibility.Collapsed;
-            WindowState = WindowState.Minimized;
-            Hide();
+            WindowState = WindowState.Normal;
+            Show();
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
         }
         catch (Exception ex)
@@ -404,15 +404,49 @@ public partial class MainWindow : Window
             Visible = true,
             Icon = LoadAppIcon()
         };
-        _tray.DoubleClick += (_, _) => RestoreFromTray();
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left)
+                RestoreFromTray();
+        };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Buscar por atualização", null, (_, _) =>
+            Dispatcher.Invoke(() => _ = CheckUpdateFromTrayAsync()));
         menu.Items.Add("Sair", null, (_, _) =>
         {
             _reallyExit = true;
             Close();
         });
         _tray.ContextMenuStrip = menu;
+    }
+
+    private async Task CheckUpdateFromTrayAsync()
+    {
+        try
+        {
+            if (!_hub.IsConnected)
+            {
+                var url = await ResolveServerUrlAsync();
+                if (url is null)
+                {
+                    System.Windows.MessageBox.Show(
+                        "Servidor não encontrado. Abra o Admin e conecte-se antes de buscar atualização.",
+                        "Comunicador Interno — Admin");
+                    return;
+                }
+
+                await _hub.ConnectAsync(url);
+            }
+
+            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: true);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                "Falha ao buscar atualização: " + HubError.Describe(ex),
+                "Comunicador Interno — Admin");
+        }
     }
 
     private static Drawing.Icon LoadAppIcon()
@@ -504,8 +538,16 @@ public sealed class SectorGroupVm(string name)
 
 public sealed class PersonCardVm : INotifyPropertyChanged
 {
-    private static readonly SolidColorBrush OfflineCard = BrushFromHex("#243447");
-    private static readonly SolidColorBrush OnlineCard = BrushFromHex("#1B4D3E");
+    private static readonly SolidColorBrush OfflineCard = BrushFromHex("#FFFFFF");
+    private static readonly SolidColorBrush OnlineCard = BrushFromHex("#E6F7EF");
+    private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
+    private static readonly SolidColorBrush LightMuted = BrushFromHex("#D0D9E6");
+    private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
+    private static readonly SolidColorBrush DarkMuted = BrushFromHex("#5B6B7C");
+    private static readonly SolidColorBrush OnlineOnDark = BrushFromHex("#7DFFC0");
+    private static readonly SolidColorBrush OnlineOnLight = BrushFromHex("#0A6B45");
+    private static readonly SolidColorBrush OfflineOnDark = BrushFromHex("#B8C4D6");
+    private static readonly SolidColorBrush OfflineOnLight = BrushFromHex("#5B6B7C");
 
     private bool _isOnline;
     private string _statusLabel;
@@ -571,6 +613,29 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         }
     }
 
+    public System.Windows.Media.Brush PrimaryTextBrush =>
+        IsLightBackground ? DarkText : LightText;
+
+    public System.Windows.Media.Brush MutedTextBrush =>
+        IsLightBackground ? DarkMuted : LightMuted;
+
+    public System.Windows.Media.Brush PresenceTextBrush =>
+        _isOnline
+            ? (IsLightBackground ? OnlineOnLight : OnlineOnDark)
+            : (IsLightBackground ? OfflineOnLight : OfflineOnDark);
+
+    private bool IsLightBackground
+    {
+        get
+        {
+            if (CardBackground is not SolidColorBrush solid)
+                return false;
+            var c = solid.Color;
+            // luminância relativa — limiar 0.55 separa verde-flash claro dos cards escuros
+            return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 > 0.55;
+        }
+    }
+
     public bool IsOnline
     {
         get => _isOnline;
@@ -580,7 +645,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             _isOnline = value;
             OnPropertyChanged();
             RefreshPresenceLabel();
-            OnPropertyChanged(nameof(CardBackground));
+            NotifyCardChrome();
         }
     }
 
@@ -640,14 +705,14 @@ public sealed class PersonCardVm : INotifyPropertyChanged
                 break;
         }
 
-        OnPropertyChanged(nameof(CardBackground));
+        NotifyCardChrome();
     }
 
     private void FlashResponseColor(string colorHex)
     {
         _responseColorTimer?.Stop();
         _responseColorHex = colorHex;
-        OnPropertyChanged(nameof(CardBackground));
+        NotifyCardChrome();
 
         _responseColorTimer = new System.Windows.Threading.DispatcherTimer
         {
@@ -667,7 +732,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _responseColorTimer = null;
         if (_responseColorHex is null) return;
         _responseColorHex = null;
-        OnPropertyChanged(nameof(CardBackground));
+        NotifyCardChrome();
     }
 
     public void Update(PersonDto dto)
@@ -686,7 +751,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
         OnPropertyChanged(nameof(EquipmentLabel));
-        OnPropertyChanged(nameof(CardBackground));
+        NotifyCardChrome();
         RefreshPresenceLabel();
         if (!_hasCallActivity)
         {
@@ -701,6 +766,14 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     private void RefreshPresenceLabel() =>
         PresenceLabel = PresenceText(_isOnline, _updateState);
+
+    private void NotifyCardChrome()
+    {
+        OnPropertyChanged(nameof(CardBackground));
+        OnPropertyChanged(nameof(PrimaryTextBrush));
+        OnPropertyChanged(nameof(MutedTextBrush));
+        OnPropertyChanged(nameof(PresenceTextBrush));
+    }
 
     private static string? NormalizeUpdateState(string? state)
     {

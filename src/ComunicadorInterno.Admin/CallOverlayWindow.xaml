@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         WindowStyle="None" ResizeMode="NoResize"
         AllowsTransparency="True"
-        Background="#99000000"
+        Background="#66000000"
         Topmost="True"
         ShowInTaskbar="False"
         KeyDown="Window_KeyDown">
@@ -13,15 +13,15 @@
                 Width="720" MaxWidth="860"
                 MinHeight="360"
                 CornerRadius="16" Padding="36"
-                Background="#1A2332">
+                Background="#FFFFFF">
             <StackPanel>
-                <TextBlock Text="CHAMADA" Foreground="#E8EEF5" Opacity="0.75"
+                <TextBlock x:Name="CaptionText" Text="CHAMADA" Foreground="#5B6B7C"
                            FontSize="14" HorizontalAlignment="Center" Margin="0,0,0,10"/>
-                <TextBlock x:Name="FromText" Foreground="White" FontSize="26" FontWeight="SemiBold"
+                <TextBlock x:Name="FromText" Foreground="#1A2332" FontSize="26" FontWeight="SemiBold"
                            HorizontalAlignment="Center" Margin="0,0,0,18"/>
-                <TextBlock x:Name="TitleText" Foreground="White" FontSize="36" FontWeight="Bold"
+                <TextBlock x:Name="TitleText" Foreground="#1A2332" FontSize="36" FontWeight="Bold"
                            TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                <TextBlock x:Name="BodyText" Foreground="#F2F5F9" FontSize="20"
+                <TextBlock x:Name="BodyText" Foreground="#1A2332" FontSize="20"
                            TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,28"/>
                 <WrapPanel x:Name="ResponsesPanel" HorizontalAlignment="Center"/>
             </StackPanel>

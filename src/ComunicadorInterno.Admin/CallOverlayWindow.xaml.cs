@@ -21,7 +21,9 @@ public partial class CallOverlayWindow : Window
         FromText.Text = call.FromName;
         TitleText.Text = call.MessageTitle;
         BodyText.Text = call.MessageBody;
-        CardBorder.Background = BrushFromHex(call.BackgroundHex, "#1A2332");
+        var bg = BrushFromHex(call.BackgroundHex, "#FFFFFF");
+        CardBorder.Background = bg;
+        ApplyTextContrast(bg);
 
         foreach (var option in call.Responses)
         {
@@ -76,6 +78,18 @@ public partial class CallOverlayWindow : Window
     }
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e) { }
+
+    private void ApplyTextContrast(SolidColorBrush background)
+    {
+        var c = background.Color;
+        var light = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 > 0.55;
+        var primary = BrushFromHex(light ? "#1A2332" : "#F2F5F9", "#1A2332");
+        var muted = BrushFromHex(light ? "#5B6B7C" : "#D0D9E6", "#5B6B7C");
+        CaptionText.Foreground = muted;
+        FromText.Foreground = primary;
+        TitleText.Foreground = primary;
+        BodyText.Foreground = primary;
+    }
 
     private static SolidColorBrush BrushFromHex(string? hex, string fallback)
     {

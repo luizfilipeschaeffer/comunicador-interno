@@ -9,6 +9,7 @@ $serverUrl = if ($env:COMUNICADOR_ADVERTISE_URL) { $env:COMUNICADOR_ADVERTISE_UR
 # Pasta unica por versao — evita Access Denied se Admin/Client estiverem abertos no .stage antigo
 $stageRoot = Join-Path $root "ComunicadorInterno\.stage\$ver"
 $stageAdmin = Join-Path $stageRoot "Admin"
+$stageAdminSimple = Join-Path $stageRoot "AdminSimple"
 $stageClient = Join-Path $stageRoot "Client"
 
 Write-Host "Versao: $ver"
@@ -18,9 +19,11 @@ Write-Host "Stage:  $stageRoot"
 
 New-Item -ItemType Directory -Force -Path `
     "ComunicadorInterno\Admin", `
+    "ComunicadorInterno\AdminSimple", `
     "ComunicadorInterno\Client", `
     "ComunicadorInterno\DiscoveryRelay", `
     $stageAdmin, `
+    $stageAdminSimple, `
     $stageClient | Out-Null
 
 function Assert-LastExitCode($step) {
@@ -90,15 +93,18 @@ function Register-Release($app, $version, $packagePath) {
 }
 
 Publish-SingleExe "src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj" $stageAdmin $ver
+Publish-SingleExe "src/ComunicadorInterno.AdminSimple/ComunicadorInterno.AdminSimple.csproj" $stageAdminSimple $ver
 Publish-SingleExe "src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj" $stageClient $ver
 
 dotnet publish tools/DiscoveryRelay/DiscoveryRelay.csproj -c Release -o "$root\ComunicadorInterno\DiscoveryRelay"
 Assert-LastExitCode "dotnet publish DiscoveryRelay"
 
 Copy-LocalBestEffort (Join-Path $stageAdmin "ComunicadorInterno.Admin.exe") "$root\ComunicadorInterno\Admin"
+Copy-LocalBestEffort (Join-Path $stageAdminSimple "ComunicadorInterno.AdminSimple.exe") "$root\ComunicadorInterno\AdminSimple"
 Copy-LocalBestEffort (Join-Path $stageClient "ComunicadorInterno.Client.exe") "$root\ComunicadorInterno\Client"
 
 $adminPath = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" $stageAdmin $ver
+$adminSimplePath = Publish-ToShare "AdminSimple" "ComunicadorInterno.AdminSimple.exe" $stageAdminSimple $ver
 $clientPath = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" $stageClient $ver
 
 $installSrc = Join-Path $root "install.ps1"
@@ -123,6 +129,7 @@ Write-Host "Install: $installDest"
 Write-Host "Install: $installCmdDest"
 
 Register-Release "admin" $ver $adminPath
+Register-Release "admin-simple" $ver $adminSimplePath
 Register-Release "client" $ver $clientPath
 
 # Limpa stages antigos (best-effort; pastas em uso ficam)
@@ -136,8 +143,10 @@ Get-ChildItem (Join-Path $root "ComunicadorInterno\.stage") -Directory -ErrorAct
 Write-Host ""
 Write-Host "Prontos (versao $ver):"
 Write-Host "  stage:  $stageAdmin\ComunicadorInterno.Admin.exe"
+Write-Host "  stage:  $stageAdminSimple\ComunicadorInterno.AdminSimple.exe"
 Write-Host "  stage:  $stageClient\ComunicadorInterno.Client.exe"
 Write-Host "  Share:  $adminPath"
+Write-Host "  Share:  $adminSimplePath"
 Write-Host "  Share:  $clientPath"
 Write-Host "  Share:  $installDest"
 Write-Host "  Share:  $installCmdDest"

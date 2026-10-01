@@ -2,10 +2,10 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
-        <SolidColorBrush x:Key="BgBrush" Color="#14201C"/>
-        <SolidColorBrush x:Key="CardBrush" Color="#1E2E28"/>
+        <SolidColorBrush x:Key="BgBrush" Color="#F4F6F9"/>
+        <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="AccentBrush" Color="#2A9D8F"/>
-        <SolidColorBrush x:Key="TextBrush" Color="#F2F5F9"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#9AA8BC"/>
+        <SolidColorBrush x:Key="TextBrush" Color="#1A2332"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#5B6B7C"/>
     </Application.Resources>
 </Application>

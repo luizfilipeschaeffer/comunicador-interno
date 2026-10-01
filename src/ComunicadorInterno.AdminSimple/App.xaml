@@ -1,0 +1,16 @@
+﻿<Application x:Class="ComunicadorInterno.AdminSimple.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="BgBrush" Color="#F4F6F9"/>
+        <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="OnlineCardBrush" Color="#E6F7EF"/>
+        <SolidColorBrush x:Key="InputBrush" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#2F6FED"/>
+        <SolidColorBrush x:Key="OnlineBrush" Color="#0D9F6E"/>
+        <SolidColorBrush x:Key="OfflineBrush" Color="#7A8799"/>
+        <SolidColorBrush x:Key="TextBrush" Color="#1A2332"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#5B6B7C"/>
+        <SolidColorBrush x:Key="BorderBrush" Color="#D5DCE6"/>
+    </Application.Resources>
+</Application>

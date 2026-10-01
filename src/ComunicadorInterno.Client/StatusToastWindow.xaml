@@ -8,12 +8,12 @@
         Topmost="True"
         SizeToContent="WidthAndHeight"
         WindowStartupLocation="Manual">
-    <Border CornerRadius="8" Padding="10,8" Background="#CC1B4332" BorderBrush="#662A9D8F" BorderThickness="1"
+    <Border CornerRadius="8" Padding="10,8" Background="#F2FFFFFF" BorderBrush="#D5DCE6" BorderThickness="1"
             MaxWidth="280">
         <StackPanel>
             <TextBlock x:Name="TitleText" Text="Online" FontSize="12" FontWeight="SemiBold"
-                       Foreground="#F2F5F9"/>
-            <TextBlock x:Name="BodyText" FontSize="11" Foreground="#99B7E4C7" TextWrapping="Wrap"
+                       Foreground="#1A2332"/>
+            <TextBlock x:Name="BodyText" FontSize="11" Foreground="#5B6B7C" TextWrapping="Wrap"
                        Margin="0,2,0,0"/>
         </StackPanel>
     </Border>

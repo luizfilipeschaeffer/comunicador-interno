@@ -1,0 +1,21 @@
+﻿<Window x:Class="ComunicadorInterno.AdminSimple.UpdateProgressWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Atualizando…"
+        Height="160" Width="420"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        WindowStyle="ToolWindow"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="{StaticResource BgBrush}">
+    <StackPanel Margin="24" VerticalAlignment="Center">
+        <TextBlock x:Name="StatusText" Text="Preparando atualização…"
+                   FontSize="15" Foreground="{StaticResource TextBrush}" Margin="0,0,0,12"
+                   TextWrapping="Wrap"/>
+        <ProgressBar x:Name="Bar" Height="18" Minimum="0" Maximum="100" Value="0"/>
+        <TextBlock x:Name="PercentText" Text="0%"
+                   FontSize="13" Foreground="{StaticResource MutedBrush}"
+                   HorizontalAlignment="Right" Margin="0,8,0,0"/>
+    </StackPanel>
+</Window>

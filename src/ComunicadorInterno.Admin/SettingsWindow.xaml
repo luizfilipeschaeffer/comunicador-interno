@@ -5,18 +5,18 @@
         Height="260" Width="380"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#1A2332"
+        Background="{StaticResource BgBrush}"
         ShowInTaskbar="False">
     <DockPanel Margin="20">
         <Button DockPanel.Dock="Bottom" Content="Fechar" Height="36" Width="120"
                 HorizontalAlignment="Right" Click="Close_Click"
-                Background="#2F6FED" Foreground="White" BorderThickness="0" Margin="0,16,0,0"/>
+                Background="{StaticResource AccentBrush}" Foreground="White" BorderThickness="0" Margin="0,16,0,0"/>
         <StackPanel>
-            <TextBlock Text="Configurações" FontSize="20" FontWeight="SemiBold" Foreground="#F2F5F9" Margin="0,0,0,16"/>
-            <TextBlock Text="Status da conexão" Foreground="#9AA8BC" Margin="0,0,0,4"/>
-            <TextBlock x:Name="StatusText" Text="—" FontSize="16" Foreground="#F2F5F9" Margin="0,0,0,20"/>
+            <TextBlock Text="Configurações" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,16"/>
+            <TextBlock Text="Status da conexão" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
+            <TextBlock x:Name="StatusText" Text="—" FontSize="16" Foreground="{StaticResource TextBrush}" Margin="0,0,0,20"/>
             <CheckBox x:Name="AutostartCheck" Content="Iniciar com o Windows"
-                      Foreground="#F2F5F9" Checked="Autostart_Changed" Unchecked="Autostart_Changed"/>
+                      Foreground="{StaticResource TextBrush}" Checked="Autostart_Changed" Unchecked="Autostart_Changed"/>
         </StackPanel>
     </DockPanel>
 </Window>
