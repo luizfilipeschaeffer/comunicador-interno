@@ -13,8 +13,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         if (string.IsNullOrWhiteSpace(request.MachineId) || string.IsNullOrWhiteSpace(request.FullName))
             throw new HubException("Nome e MachineId são obrigatórios.");
 
-        var machineId = request.MachineId.Trim().ToUpperInvariant();
-        var mac = machineId;
+        var machineId = AppConstants.MachineIdForRole(request.MachineId, request.AsAdmin);
+        var mac = AppConstants.RawMacFromMachineId(machineId);
 
         var sectorName = request.AsAdmin
             ? AppConstants.AdminSectorName
@@ -54,8 +54,8 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             sector.IsAdmin = true;
         }
 
-        var person = await db.People.Include(p => p.Sector)
-            .FirstOrDefaultAsync(p => p.MachineId == machineId || p.MacAddress == mac);
+        // Uma pessoa por (MAC + papel). Admin e Client na mesma máquina não se sobrescrevem.
+        var person = await FindPersonForRegisterAsync(machineId, mac, request.AsAdmin);
 
         if (person is null)
         {
@@ -108,9 +108,32 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
         if (string.IsNullOrWhiteSpace(key))
             return null;
 
-        var person = await db.People.Include(p => p.Sector)
-            .FirstOrDefaultAsync(p => p.IsActive && (p.MachineId == key || p.MacAddress == key));
+        var asAdmin = key.EndsWith(AppConstants.AdminMachineSuffix, StringComparison.Ordinal);
+        var qualified = AppConstants.MachineIdForRole(key, asAdmin);
+        var mac = AppConstants.RawMacFromMachineId(qualified);
+
+        var person = await FindPersonForRegisterAsync(qualified, mac, asAdmin, activeOnly: true, migrateId: false);
         return person is null ? null : ToDto(person, presence.IsOnline(person.Id));
+    }
+
+    private async Task<Person?> FindPersonForRegisterAsync(
+        string machineId, string mac, bool asAdmin, bool activeOnly = false, bool migrateId = true)
+    {
+        // Match exato do MachineId (MAC ou MAC|ADM)
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.MachineId == machineId && (!activeOnly || p.IsActive));
+        if (person is not null)
+            return person;
+
+        // Legado: pessoa com MachineId/Mac = MAC cru, filtrada pelo papel
+        var candidates = await db.People.Include(p => p.Sector)
+            .Where(p => (!activeOnly || p.IsActive) && (p.MachineId == mac || p.MacAddress == mac))
+            .ToListAsync();
+
+        person = candidates.FirstOrDefault(p => p.Sector.IsAdmin == asAdmin);
+        if (migrateId && person is not null && person.MachineId != machineId)
+            person.MachineId = machineId; // migra para id qualificado
+        return person;
     }
 
     public async Task Join(int personId, string? appVersion = null)

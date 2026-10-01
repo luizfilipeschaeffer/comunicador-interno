@@ -14,6 +14,19 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(System.Windows.StartupEventArgs e)
     {
+        // Preferência: ProgramData (install com serviço). Senão: LocalAppData + atalho.
+        var installDir = File.Exists(ClientServiceConstants.InstalledExePath)
+            ? ClientServiceConstants.InstallDir
+            : AppSelfInstall.UserInstallDir("Client");
+        if (AppSelfInstall.Ensure(
+                installDir,
+                "ComunicadorInterno.Client.exe",
+                "Comunicador Interno"))
+        {
+            Shutdown();
+            return;
+        }
+
         if (!SingleInstanceGuard.TryAcquire("ComunicadorInterno.Client", out _guard))
         {
             Shutdown();
@@ -26,7 +39,7 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         var window = new MainWindow();
         MainWindow = window;
-        _guard!.OnActivate = () => { /* agente oculto — ignora segunda instância */ };
+        _guard!.OnActivate = () => window.Dispatcher.Invoke(window.BringToFront);
         window.Show();
     }
 

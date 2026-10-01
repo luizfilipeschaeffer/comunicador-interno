@@ -168,6 +168,7 @@ internal static class ClientCli
 
         EnsureService(ClientServiceConstants.InstalledExePath);
         StartService();
+        DesktopShortcut.Ensure("Comunicador Interno", ClientServiceConstants.InstalledExePath);
 
         // Aguarda o watchdog subir o agente e tentar discovery
         Thread.Sleep(2500);

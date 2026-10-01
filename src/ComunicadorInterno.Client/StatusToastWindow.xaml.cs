@@ -44,4 +44,13 @@ public partial class StatusToastWindow : Window
             autoCloseMs: 1800);
         toast.Show();
     }
+
+    public static void ShowAlreadyRunning(string personName)
+    {
+        var toast = new StatusToastWindow(
+            "Já em execução",
+            personName,
+            autoCloseMs: 2200);
+        toast.Show();
+    }
 }

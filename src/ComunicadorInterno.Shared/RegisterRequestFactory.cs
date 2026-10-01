@@ -11,7 +11,7 @@ public static class RegisterRequestFactory
     {
         LocalStore.EnsureHardwareIdentity(identity);
         return new RegisterPersonRequest(
-            identity.MachineId,
+            AppConstants.MachineIdForRole(identity.MachineId, asAdmin),
             fullName.Trim(),
             sectorName,
             asAdmin,

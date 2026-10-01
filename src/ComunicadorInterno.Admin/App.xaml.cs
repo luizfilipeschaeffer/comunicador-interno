@@ -8,6 +8,16 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(System.Windows.StartupEventArgs e)
     {
+        // Instala em %LocalAppData% e cria atalho; se veio do share, relauncha a cópia e sai
+        if (AppSelfInstall.Ensure(
+                AppSelfInstall.UserInstallDir("Admin"),
+                "ComunicadorInterno.Admin.exe",
+                "Comunicador Interno — Admin"))
+        {
+            Shutdown();
+            return;
+        }
+
         if (!SingleInstanceGuard.TryAcquire("ComunicadorInterno.Admin", out _guard))
         {
             Shutdown();

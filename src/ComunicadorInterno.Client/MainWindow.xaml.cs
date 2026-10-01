@@ -113,7 +113,8 @@ public partial class MainWindow : Window
                     if (string.IsNullOrWhiteSpace(_identity.FullName)
                         || !AppConstants.IsAllowedClientSector(_identity.SectorName))
                     {
-                        var known = await _hub.FindByMachineAsync(_identity.MachineId, ct);
+                        var known = await _hub.FindByMachineAsync(
+                            AppConstants.MachineIdForRole(_identity.MachineId, asAdmin: false), ct);
                         if (known is null || known.IsAdmin)
                         {
                             Dispatcher.Invoke(ShowSetup);
@@ -187,6 +188,18 @@ public partial class MainWindow : Window
             }
         });
 
+    public void BringToFront()
+    {
+        if (SetupPanel.Visibility == Visibility.Visible)
+        {
+            ShowSetup();
+            return;
+        }
+
+        StatusToastWindow.ShowAlreadyRunning(
+            string.IsNullOrWhiteSpace(_identity.FullName) ? "Agente" : _identity.FullName!);
+    }
+
     private void ShowSetup()
     {
         SetupPanel.Visibility = Visibility.Visible;
@@ -195,6 +208,8 @@ public partial class MainWindow : Window
         WindowState = WindowState.Normal;
         Show();
         Activate();
+        Topmost = true;
+        Topmost = false;
     }
 
     private void GoBackground()
