@@ -347,11 +347,10 @@ public class CallsHub(AppDbContext db, PresenceTracker presence) : Hub
             .FirstOrDefaultAsync(r => r.App == "client");
         if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
             return;
-        if (!AppVersion.IsNewer(release.Version, appVersion))
-            return;
 
+        // Cliente decide pelo SHA256 do .exe local; versão só como fallback/info
         await Clients.Caller.SendAsync(HubEvents.UpdateAvailable,
-            new UpdateAvailableDto("client", release.Version, release.PackagePath));
+            new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256));
     }
 
     private async Task<List<PersonDto>> SnapshotAsync()

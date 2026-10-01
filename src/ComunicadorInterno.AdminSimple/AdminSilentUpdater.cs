@@ -25,10 +25,15 @@ internal static class AdminSilentUpdater
 
         try
         {
+            var current = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
+                return;
+
             var release = await hub.GetReleaseAsync(ReleaseApp);
             if (release is null || string.IsNullOrWhiteSpace(release.PackagePath)
-                || !AppVersion.IsNewer(release.Version, AppVersion.Current)
-                || !File.Exists(release.PackagePath))
+                || !File.Exists(release.PackagePath)
+                || !FileSha256.NeedsUpdate(
+                    release.PackageSha256, release.Version, current, AppVersion.Current))
             {
                 if (reportUpToDate)
                 {
@@ -41,10 +46,6 @@ internal static class AdminSilentUpdater
 
                 return;
             }
-
-            var current = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
-                return;
 
             if (askConfirm)
             {

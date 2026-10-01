@@ -73,18 +73,29 @@ function Publish-ToShare($appName, $exeName, $srcDir, $version) {
     }
     $destExe = Join-Path $destDir $exeName
     Copy-Item -Path $src -Destination $destExe -Force
-    $manifest = @{ version = $version; file = $exeName; publishedAt = (Get-Date).ToString("o") } | ConvertTo-Json
+    $sha = (Get-FileHash -LiteralPath $destExe -Algorithm SHA256).Hash.ToUpperInvariant()
+    $manifest = @{
+        version = $version
+        file = $exeName
+        sha256 = $sha
+        publishedAt = (Get-Date).ToString("o")
+    } | ConvertTo-Json
     Set-Content -Path (Join-Path $destDir "manifest.json") -Value $manifest -Encoding UTF8
-    return $destExe
+    return @{ Path = $destExe; Sha256 = $sha }
 }
 
-function Register-Release($app, $version, $packagePath) {
-    $body = @{ app = $app; version = $version; packagePath = $packagePath } | ConvertTo-Json
+function Register-Release($app, $version, $packagePath, $sha256) {
+    $body = @{
+        app = $app
+        version = $version
+        packagePath = $packagePath
+        packageSha256 = $sha256
+    } | ConvertTo-Json
     try {
         Invoke-RestMethod -Method Put -Uri "$serverUrl/api/releases" `
             -ContentType "application/json; charset=utf-8" `
             -Body $body -TimeoutSec 15 | Out-Null
-        Write-Host "Release registrada no servidor: $app $version"
+        Write-Host "Release registrada no servidor: $app $version sha=$($sha256.Substring(0,12))..."
     }
     catch {
         Write-Warning "Nao foi possivel registrar release no servidor ($serverUrl): $($_.Exception.Message)"
@@ -103,9 +114,12 @@ Copy-LocalBestEffort (Join-Path $stageAdmin "ComunicadorInterno.Admin.exe") "$ro
 Copy-LocalBestEffort (Join-Path $stageAdminSimple "ComunicadorInterno.AdminSimple.exe") "$root\ComunicadorInterno\AdminSimple"
 Copy-LocalBestEffort (Join-Path $stageClient "ComunicadorInterno.Client.exe") "$root\ComunicadorInterno\Client"
 
-$adminPath = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" $stageAdmin $ver
-$adminSimplePath = Publish-ToShare "AdminSimple" "ComunicadorInterno.AdminSimple.exe" $stageAdminSimple $ver
-$clientPath = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" $stageClient $ver
+$adminPub = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" $stageAdmin $ver
+$adminSimplePub = Publish-ToShare "AdminSimple" "ComunicadorInterno.AdminSimple.exe" $stageAdminSimple $ver
+$clientPub = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" $stageClient $ver
+$adminPath = $adminPub.Path
+$adminSimplePath = $adminSimplePub.Path
+$clientPath = $clientPub.Path
 
 $installSrc = Join-Path $root "install.ps1"
 $installCmdSrc = Join-Path $root "install.cmd"
@@ -128,9 +142,9 @@ if (Test-Path $howToSrc) {
 Write-Host "Install: $installDest"
 Write-Host "Install: $installCmdDest"
 
-Register-Release "admin" $ver $adminPath
-Register-Release "admin-simple" $ver $adminSimplePath
-Register-Release "client" $ver $clientPath
+Register-Release "admin" $ver $adminPath $adminPub.Sha256
+Register-Release "admin-simple" $ver $adminSimplePath $adminSimplePub.Sha256
+Register-Release "client" $ver $clientPath $clientPub.Sha256
 
 # Limpa stages antigos (best-effort; pastas em uso ficam)
 Get-ChildItem (Join-Path $root "ComunicadorInterno\.stage") -Directory -ErrorAction SilentlyContinue |

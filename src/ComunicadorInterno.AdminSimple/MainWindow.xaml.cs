@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         OnServersChanged(_discovery.CurrentServers);
 
         _hub.IncomingCall += OnIncomingCall;
+        _hub.CallStatusChanged += OnCallStatus;
         _hub.PersonUpserted += OnPersonUpserted;
         _hub.PresenceChanged += OnPresence;
         _hub.PersonRemoved += OnPersonRemoved;
@@ -52,7 +53,7 @@ public partial class MainWindow : Window
         var url = await ResolveServerUrlAsync();
         if (url is null)
         {
-            SetupStatus.Text = "Servidor não encontrado na LAN.";
+            SetupStatus.Text = "Servidor nÃ£o encontrado na LAN.";
             SetupPanel.Visibility = Visibility.Visible;
             return;
         }
@@ -85,7 +86,7 @@ public partial class MainWindow : Window
         }
 
         SetupPanel.Visibility = Visibility.Collapsed;
-        HelloText.Text = $"Olá, {_identity.FullName}";
+        HelloText.Text = $"OlÃ¡, {_identity.FullName}";
         WindowState = WindowState.Normal;
         Show();
 
@@ -155,7 +156,7 @@ public partial class MainWindow : Window
 
         if (url is null)
         {
-            SetupStatus.Text = "Nenhum servidor disponível.";
+            SetupStatus.Text = "Nenhum servidor disponÃ­vel.";
             return;
         }
 
@@ -177,7 +178,7 @@ public partial class MainWindow : Window
             LocalStore.Save(AppName, _identity);
             ApplyAutostart(true);
 
-            HelloText.Text = $"Olá, {me.FullName}";
+            HelloText.Text = $"OlÃ¡, {me.FullName}";
             SetupPanel.Visibility = Visibility.Collapsed;
             WindowState = WindowState.Normal;
             Show();
@@ -203,6 +204,13 @@ public partial class MainWindow : Window
         {
             if (_people.TryGetValue(personId, out var card))
                 card.IsOnline = online;
+        });
+
+    private void OnCallStatus(CallStatusDto status) =>
+        Dispatcher.Invoke(() =>
+        {
+            if (_people.TryGetValue(status.ToPersonId, out var card))
+                card.ApplyStatus(status);
         });
 
     private void OnIncomingCall(CallEventDto call) =>
@@ -290,14 +298,21 @@ public partial class MainWindow : Window
             return;
         }
 
-        var dialog = new SendMessageDialog(card.FullName, templates) { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.SelectedTemplate is null)
+        var urgente = templates.FirstOrDefault(t =>
+            string.Equals(t.Code, "urgente", StringComparison.OrdinalIgnoreCase));
+        if (urgente is null)
+        {
+            System.Windows.MessageBox.Show(
+                "Modelo \"Urgente\" nÃ£o encontrado no servidor.",
+                "Comunicador Interno â€” Admin Simples");
             return;
+        }
 
         try
         {
             await _hub.SendCallAsync(new SendCallRequest(
-                _identity.PersonId.Value, card.Id, dialog.SelectedTemplate.Id, null));
+                _identity.PersonId.Value, card.Id, urgente.Id, null));
+            card.MarkWaiting();
         }
         catch (Exception ex)
         {
@@ -309,7 +324,7 @@ public partial class MainWindow : Window
     {
         _tray = new Forms.NotifyIcon
         {
-            Text = "Comunicador Interno — Admin Simples",
+            Text = "Comunicador Interno â€” Admin Simples",
             Visible = true,
             Icon = LoadAppIcon()
         };
@@ -320,7 +335,7 @@ public partial class MainWindow : Window
         };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreFromTray());
-        menu.Items.Add("Buscar por atualização", null, (_, _) =>
+        menu.Items.Add("Buscar por atualizaÃ§Ã£o", null, (_, _) =>
             Dispatcher.Invoke(() => _ = CheckUpdateFromTrayAsync()));
         menu.Items.Add("Sair", null, (_, _) =>
         {
@@ -340,8 +355,8 @@ public partial class MainWindow : Window
                 if (url is null)
                 {
                     System.Windows.MessageBox.Show(
-                        "Servidor não encontrado. Conecte-se antes de buscar atualização.",
-                        "Comunicador Interno — Admin Simples");
+                        "Servidor nÃ£o encontrado. Conecte-se antes de buscar atualizaÃ§Ã£o.",
+                        "Comunicador Interno â€” Admin Simples");
                     return;
                 }
 
@@ -353,8 +368,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             System.Windows.MessageBox.Show(
-                "Falha ao buscar atualização: " + HubError.Describe(ex),
-                "Comunicador Interno — Admin Simples");
+                "Falha ao buscar atualizaÃ§Ã£o: " + HubError.Describe(ex),
+                "Comunicador Interno â€” Admin Simples");
         }
     }
 
@@ -424,6 +439,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush OfflineCard = BrushFromHex("#FFFFFF");
     private static readonly SolidColorBrush OnlineCard = BrushFromHex("#E6F7EF");
+    private static readonly SolidColorBrush WaitingCard = BrushFromHex("#F5C542");
+    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#22C55E");
+    private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
     private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
 
     private bool _isOnline;
@@ -435,6 +453,11 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string? _updateState;
     private string? _lastIp;
     private string? _hostName;
+    private bool _waiting;
+    private bool _answered;
+    private string _responseHeader = "";
+    private string _responseBody = "";
+    private System.Windows.Threading.DispatcherTimer? _colorTimer;
 
     public PersonCardVm(PersonDto dto)
     {
@@ -458,10 +481,31 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
 
-    public System.Windows.Media.Brush CardBackground =>
-        _isOnline ? OnlineCard : OfflineCard;
+    public string ResponseHeader => _responseHeader;
+    public string ResponseBody => _responseBody;
+    public Visibility ResponseVisible =>
+        _answered ? Visibility.Visible : Visibility.Collapsed;
 
-    public System.Windows.Media.Brush PrimaryTextBrush => DarkText;
+    public System.Windows.Media.Brush CardBackground
+    {
+        get
+        {
+            if (_answered) return AnsweredCard;
+            if (_waiting) return WaitingCard;
+            return _isOnline ? OnlineCard : OfflineCard;
+        }
+    }
+
+    public System.Windows.Media.Brush PrimaryTextBrush
+    {
+        get
+        {
+            if (CardBackground is not SolidColorBrush solid) return DarkText;
+            var c = solid.Color;
+            var light = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 > 0.55;
+            return light ? DarkText : LightText;
+        }
+    }
 
     public bool IsOnline
     {
@@ -471,8 +515,60 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             if (_isOnline == value) return;
             _isOnline = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(CardBackground));
+            NotifyChrome();
         }
+    }
+
+    public void MarkWaiting()
+    {
+        _colorTimer?.Stop();
+        _answered = false;
+        _waiting = true;
+        _responseHeader = "";
+        _responseBody = "";
+        OnPropertyChanged(nameof(ResponseHeader));
+        OnPropertyChanged(nameof(ResponseBody));
+        OnPropertyChanged(nameof(ResponseVisible));
+        NotifyChrome();
+    }
+
+    public void ApplyStatus(CallStatusDto status)
+    {
+        if (status.Status != "seen") return;
+
+        _waiting = false;
+        _answered = true;
+        _responseHeader = $"{_fullName} respondeu:";
+        _responseBody = !string.IsNullOrWhiteSpace(status.Response) ? status.Response! : "Respondido";
+        OnPropertyChanged(nameof(ResponseHeader));
+        OnPropertyChanged(nameof(ResponseBody));
+        OnPropertyChanged(nameof(ResponseVisible));
+        NotifyChrome();
+
+        _colorTimer?.Stop();
+        _colorTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _colorTimer.Tick += (_, _) => { _colorTimer.Stop(); ClearAnswer(); };
+        _colorTimer.Start();
+    }
+
+    private void ClearAnswer()
+    {
+        _colorTimer?.Stop();
+        _colorTimer = null;
+        _answered = false;
+        _waiting = false;
+        _responseHeader = "";
+        _responseBody = "";
+        OnPropertyChanged(nameof(ResponseHeader));
+        OnPropertyChanged(nameof(ResponseBody));
+        OnPropertyChanged(nameof(ResponseVisible));
+        NotifyChrome();
+    }
+
+    private void NotifyChrome()
+    {
+        OnPropertyChanged(nameof(CardBackground));
+        OnPropertyChanged(nameof(PrimaryTextBrush));
     }
 
     public void Update(PersonDto dto)
@@ -490,7 +586,12 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
-        OnPropertyChanged(nameof(CardBackground));
+        if (_answered)
+        {
+            _responseHeader = $"{_fullName} respondeu:";
+            OnPropertyChanged(nameof(ResponseHeader));
+        }
+        NotifyChrome();
     }
 
     public PersonDto ToDto() =>
@@ -509,9 +610,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             if (brush.CanFreeze) brush.Freeze();
             return brush;
         }
-        catch
-        {
-            return OfflineCard;
-        }
+        catch { return OfflineCard; }
     }
 }

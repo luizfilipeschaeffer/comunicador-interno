@@ -77,11 +77,19 @@ public static class DbSeed
                     "App" TEXT NOT NULL,
                     "Version" TEXT NOT NULL,
                     "PackagePath" TEXT NOT NULL,
+                    "PackageSha256" TEXT NOT NULL DEFAULT '',
                     "UpdatedAt" TEXT NOT NULL
                 )
                 """);
             await db.Database.ExecuteSqlRawAsync(
                 """CREATE UNIQUE INDEX "IX_AppReleases_App" ON "AppReleases" ("App")""");
+        }
+
+        if (await TableExistsAsync(db, "AppReleases")
+            && !await HasColumnAsync(db, "AppReleases", "PackageSha256"))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE "AppReleases" ADD COLUMN "PackageSha256" TEXT NOT NULL DEFAULT ''""");
         }
 
         if (!await HasColumnAsync(db, "Calls", "ResponseText")

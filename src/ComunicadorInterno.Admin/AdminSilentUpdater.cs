@@ -10,8 +10,6 @@ namespace ComunicadorInterno.Admin;
 
 internal static class AdminSilentUpdater
 {
-    /// <param name="askConfirm">Pergunta antes de atualizar (startup).</param>
-    /// <param name="reportUpToDate">Avisa se já está na versão mais recente (menu bandeja).</param>
     public static async Task TryUpdateAsync(
         HubClient hub,
         bool askConfirm = true,
@@ -24,10 +22,15 @@ internal static class AdminSilentUpdater
 
         try
         {
+            var current = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
+                return;
+
             var release = await hub.GetReleaseAsync("admin");
             if (release is null || string.IsNullOrWhiteSpace(release.PackagePath)
-                || !AppVersion.IsNewer(release.Version, AppVersion.Current)
-                || !File.Exists(release.PackagePath))
+                || !File.Exists(release.PackagePath)
+                || !FileSha256.NeedsUpdate(
+                    release.PackageSha256, release.Version, current, AppVersion.Current))
             {
                 if (reportUpToDate)
                 {
@@ -40,10 +43,6 @@ internal static class AdminSilentUpdater
 
                 return;
             }
-
-            var current = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
-                return;
 
             if (askConfirm)
             {
@@ -69,6 +68,7 @@ internal static class AdminSilentUpdater
                 progress.Show();
             });
 
+            // Copia com o app ainda em execução para .pending (não sobrescreve o .exe ativo)
             var dir = Path.GetDirectoryName(current)!;
             var pending = Path.Combine(dir, "ComunicadorInterno.Admin.exe.pending");
 

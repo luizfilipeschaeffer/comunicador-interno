@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Comunicador Interno — Admin"
-        Height="780" Width="1100"
-        MinHeight="560" MinWidth="800"
+        Height="780" Width="1280"
+        MinHeight="560" MinWidth="1000"
         Background="{StaticResource BgBrush}"
         WindowStartupLocation="CenterScreen"
         StateChanged="Window_StateChanged"
@@ -37,16 +37,6 @@
         <DockPanel Grid.Row="0" Margin="0,0,0,16">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button Width="44" Height="44"
-                        ToolTip="Histórico de solicitações"
-                        Click="RequestsHistory_Click"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Cursor="Hand"
-                        Margin="0,0,4,0">
-                    <TextBlock Text="☰" FontSize="22" Foreground="{StaticResource MutedBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Button>
-                <Button Width="44" Height="44"
                         ToolTip="Configurações"
                         Click="Settings_Click"
                         Background="Transparent"
@@ -58,94 +48,169 @@
             </StackPanel>
             <StackPanel>
                 <TextBlock x:Name="HelloText" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-                <TextBlock Text="Clique no card para enviar · Histórico no card ou no ícone ☰"
+                <TextBlock Text="Clique no card para enviar · Histórico à direita"
                            FontSize="15" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
             </StackPanel>
         </DockPanel>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <ItemsControl x:Name="SectorList">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Margin="0,0,0,22">
-                            <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextBrush}" Margin="0,0,0,12"/>
-                            <ItemsControl ItemsSource="{Binding People}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Width="260" MinHeight="130" Margin="0,0,12,12" Padding="16" CornerRadius="10"
-                                                Background="{Binding CardBackground}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1"
-                                                Cursor="Hand"
-                                                MouseLeftButtonUp="PersonCard_Click"
-                                                Tag="{Binding}">
-                                            <StackPanel>
-                                                <DockPanel Margin="0,0,0,10">
-                                                    <Ellipse Width="12" Height="12" VerticalAlignment="Center">
-                                                        <Ellipse.Style>
-                                                            <Style TargetType="Ellipse">
-                                                                <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                                                        <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Ellipse.Style>
-                                                    </Ellipse>
-                                                    <Button DockPanel.Dock="Right"
-                                                            Content="×"
-                                                            ToolTip="Remover colaborador"
-                                                            Width="22" Height="22"
-                                                            FontSize="12" FontWeight="SemiBold"
-                                                            Padding="0"
-                                                            Margin="6,0,0,0"
-                                                            Cursor="Hand"
-                                                            Click="RemovePerson_Click"
-                                                            Tag="{Binding}"
-                                                            Background="Transparent"
-                                                            Foreground="{Binding PrimaryTextBrush}"
-                                                            BorderThickness="0"
-                                                            Opacity="0.75"/>
-                                                    <Button DockPanel.Dock="Right"
-                                                            Content="Histórico"
-                                                            FontSize="14"
-                                                            Padding="10,4"
-                                                            Margin="8,0,0,0"
-                                                            Cursor="Hand"
-                                                            Click="History_Click"
-                                                            Tag="{Binding}"
-                                                            Background="{StaticResource AccentBrush}"
-                                                            Foreground="White"
-                                                            BorderThickness="0"/>
-                                                    <TextBlock Text="{Binding PresenceLabel}" FontSize="14"
-                                                               Foreground="{Binding PresenceTextBrush}"
-                                                               VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                                </DockPanel>
-                                                <TextBlock Text="{Binding FullName}" FontSize="20" FontWeight="SemiBold"
-                                                           Foreground="{Binding PrimaryTextBrush}" TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding EquipmentLabel}" FontSize="11"
-                                                           Foreground="{Binding MutedTextBrush}" Margin="0,2,0,0"
-                                                           Opacity="0.85"
-                                                           TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding StatusLabel}" FontSize="17" FontWeight="SemiBold"
-                                                           Foreground="{Binding PrimaryTextBrush}" Margin="0,10,0,0"
-                                                           TextWrapping="Wrap"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="340" MinWidth="280"/>
+            </Grid.ColumnDefinitions>
+
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0">
+                <ItemsControl x:Name="SectorList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,22">
+                                <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextBrush}" Margin="0,0,0,12"/>
+                                <ItemsControl ItemsSource="{Binding People}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Width="260" MinHeight="130" Margin="0,0,12,12" Padding="16" CornerRadius="10"
+                                                    Background="{Binding CardBackground}"
+                                                    BorderBrush="{StaticResource BorderBrush}"
+                                                    BorderThickness="1"
+                                                    Cursor="Hand"
+                                                    MouseLeftButtonUp="PersonCard_Click"
+                                                    Tag="{Binding}">
+                                                <StackPanel>
+                                                    <DockPanel Margin="0,0,0,10">
+                                                        <Ellipse Width="12" Height="12" VerticalAlignment="Center">
+                                                            <Ellipse.Style>
+                                                                <Style TargetType="Ellipse">
+                                                                    <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                                                            <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Ellipse.Style>
+                                                        </Ellipse>
+                                                        <Button DockPanel.Dock="Right"
+                                                                Content="×"
+                                                                ToolTip="Remover colaborador"
+                                                                Width="22" Height="22"
+                                                                FontSize="12" FontWeight="SemiBold"
+                                                                Padding="0"
+                                                                Margin="6,0,0,0"
+                                                                Cursor="Hand"
+                                                                Click="RemovePerson_Click"
+                                                                Tag="{Binding}"
+                                                                Background="Transparent"
+                                                                Foreground="{Binding PrimaryTextBrush}"
+                                                                BorderThickness="0"
+                                                                Opacity="0.75"/>
+                                                        <TextBlock Text="{Binding PresenceLabel}" FontSize="14"
+                                                                   Foreground="{Binding PresenceTextBrush}"
+                                                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding FullName}" FontSize="20" FontWeight="SemiBold"
+                                                               Foreground="{Binding PrimaryTextBrush}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding EquipmentLabel}" FontSize="11"
+                                                               Foreground="{Binding MutedTextBrush}" Margin="0,2,0,0"
+                                                               Opacity="0.85"
+                                                               TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding StatusLabel}" FontSize="17" FontWeight="SemiBold"
+                                                               Foreground="{Binding PrimaryTextBrush}" Margin="0,10,0,0"
+                                                               TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <Border Grid.Column="1" Background="{StaticResource CardBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="12" Padding="14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <DockPanel Margin="0,0,0,2">
+                            <Button DockPanel.Dock="Right"
+                                    Width="36" Height="36"
+                                    ToolTip="Histórico completo"
+                                    Click="RequestsHistory_Click"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="☰" FontSize="20" Foreground="{StaticResource MutedBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Button>
+                            <TextBlock Text="Histórico" FontSize="18" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextBrush}"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="SideHistoryHint" Text="Hoje"
+                                   FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="SideBtnDay" Content="Dia" Width="72" Height="30" FontSize="13"
+                                    Margin="0,0,8,0" Click="SideHistoryFilter_Click" Tag="day"/>
+                            <Button x:Name="SideBtnWeek" Content="Semana" Width="84" Height="30" FontSize="13"
+                                    Click="SideHistoryFilter_Click" Tag="week"/>
                         </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                    </StackPanel>
+
+                    <TextBlock x:Name="SideHistoryEmpty" DockPanel.Dock="Top" Visibility="Collapsed"
+                               Text="Nenhuma mensagem neste período." FontSize="14"
+                               Foreground="{StaticResource MutedBrush}" Margin="0,16,0,0"
+                               TextWrapping="Wrap" TextAlignment="Center"/>
+
+                    <ListBox x:Name="SideHistoryList" Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             HorizontalContentAlignment="Stretch">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,8"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <ContentPresenter/>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource BgBrush}" CornerRadius="8" Padding="12"
+                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding SentAtLabel}"
+                                                       FontSize="12" Foreground="{StaticResource MutedBrush}"/>
+                                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource TextBrush}" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding PeopleLabel}" FontSize="13"
+                                                   Foreground="{StaticResource TextBrush}" Margin="0,6,0,0"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding ResponseLabel}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource OnlineBrush}" Margin="0,6,0,0"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

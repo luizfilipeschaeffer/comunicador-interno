@@ -3,7 +3,7 @@ using ComunicadorInterno.Shared;
 
 namespace ComunicadorInterno.Client;
 
-/// <summary>Baixa o .exe do share UNC e pede ao serviço para aplicar (silencioso).</summary>
+/// <summary>Baixa o .exe do share UNC (app continua rodando) e pede ao serviço para aplicar.</summary>
 internal sealed class ClientSilentUpdater
 {
     private readonly HubClient _hub;
@@ -34,7 +34,12 @@ internal sealed class ClientSilentUpdater
             if (DateTime.UtcNow < _nextRetryUtc)
                 return;
 
-            if (!AppVersion.IsNewer(update.Version, AppVersion.Current))
+            var current = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
+                return;
+
+            if (!FileSha256.NeedsUpdate(
+                    update.PackageSha256, update.Version, current, AppVersion.Current))
                 return;
 
             var personId = _personId();
@@ -44,7 +49,7 @@ internal sealed class ClientSilentUpdater
                 catch { /* ignore */ }
             }
 
-            // Aguarda overlay de chamada fechar (até ~10 min)
+            // Aguarda overlay de chamada fechar (até ~10 min) — app segue em execução
             var waitUntil = DateTime.UtcNow.AddMinutes(10);
             while (CallAlertPresenter.HasOpenAlerts && DateTime.UtcNow < waitUntil)
                 await Task.Delay(1000);
@@ -54,10 +59,11 @@ internal sealed class ClientSilentUpdater
             if (!File.Exists(source))
                 throw new FileNotFoundException("Pacote de update não encontrado no share.", source);
 
-            File.Copy(source, ClientServiceConstants.IncomingExePath, overwrite: true);
+            // Copia para pasta incoming com o agente ainda aberto (não sobrescreve o .exe em uso)
+            await CopyFileAsync(source, ClientServiceConstants.IncomingExePath);
             ClientUpdateApplier.WritePending(update.Version);
 
-            // Encerra o agente para o serviço trocar o .exe e relançar
+            // Só então encerra para o serviço trocar o .exe e relançar
             System.Windows.Application.Current?.Dispatcher.Invoke(() =>
             {
                 try { System.Windows.Application.Current.Shutdown(); }
@@ -78,5 +84,13 @@ internal sealed class ClientSilentUpdater
         {
             Interlocked.Exchange(ref _busy, 0);
         }
+    }
+
+    private static async Task CopyFileAsync(string source, string destination)
+    {
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        await using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        await input.CopyToAsync(output);
+        await output.FlushAsync();
     }
 }

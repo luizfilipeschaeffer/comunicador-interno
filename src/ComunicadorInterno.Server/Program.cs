@@ -55,8 +55,8 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
 app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
 {
     var app = (body.App ?? "").Trim().ToLowerInvariant();
-    if (app is not ("client" or "admin"))
-        return Results.BadRequest(new { error = "app deve ser client ou admin" });
+    if (app is not ("client" or "admin" or "admin-simple"))
+        return Results.BadRequest(new { error = "app deve ser client, admin ou admin-simple" });
     if (string.IsNullOrWhiteSpace(body.Version) || string.IsNullOrWhiteSpace(body.PackagePath))
         return Results.BadRequest(new { error = "version e packagePath são obrigatórios" });
 
@@ -69,9 +69,10 @@ app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
 
     row.Version = body.Version.Trim();
     row.PackagePath = body.PackagePath.Trim();
+    row.PackageSha256 = (body.PackageSha256 ?? "").Trim().ToUpperInvariant();
     row.UpdatedAt = DateTimeOffset.UtcNow;
     await db.SaveChangesAsync();
-    return Results.Ok(new AppReleaseDto(row.App, row.Version, row.PackagePath));
+    return Results.Ok(new AppReleaseDto(row.App, row.Version, row.PackagePath, row.PackageSha256));
 });
 
 app.MapGet("/api/releases/{app}", async (string app, AppDbContext db) =>
@@ -80,7 +81,7 @@ app.MapGet("/api/releases/{app}", async (string app, AppDbContext db) =>
     var row = await db.AppReleases.AsNoTracking().FirstOrDefaultAsync(r => r.App == key);
     if (row is null)
         return Results.NotFound();
-    return Results.Ok(new AppReleaseDto(row.App, row.Version, row.PackagePath));
+    return Results.Ok(new AppReleaseDto(row.App, row.Version, row.PackagePath, row.PackageSha256));
 });
 
 app.MapGet("/api/templates", async (AppDbContext db) =>

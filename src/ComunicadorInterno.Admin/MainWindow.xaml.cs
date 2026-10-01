@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     private bool _reallyExit;
     private string _connectionStatus = "desconectado";
     private SettingsWindow? _settingsWindow;
+    private string _sideHistoryRange = "day";
+    private int _sideHistoryLoading;
 
     public MainWindow()
     {
@@ -115,6 +117,7 @@ public partial class MainWindow : Window
             _identity.HostName = me.HostName ?? _identity.HostName;
             LocalStore.Save(AppName, _identity);
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+            _ = RefreshSideHistoryAsync();
         }
         catch (Exception ex)
         {
@@ -193,6 +196,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             Show();
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+            _ = RefreshSideHistoryAsync();
         }
         catch (Exception ex)
         {
@@ -221,6 +225,7 @@ public partial class MainWindow : Window
         {
             if (_people.TryGetValue(status.ToPersonId, out var card))
                 card.ApplyStatus(status);
+            _ = RefreshSideHistoryAsync();
         });
 
     private void OnIncomingCall(CallEventDto call) =>
@@ -358,6 +363,7 @@ public partial class MainWindow : Window
             var evt = await _hub.SendCallAsync(new SendCallRequest(
                 _identity.PersonId.Value, card.Id, dialog.SelectedTemplate.Id, null));
             card.ApplyOutgoing(evt);
+            _ = RefreshSideHistoryAsync();
         }
         catch (Exception ex)
         {
@@ -367,21 +373,64 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void History_Click(object sender, RoutedEventArgs e)
+    private async void SideHistoryFilter_Click(object sender, RoutedEventArgs e)
     {
-        e.Handled = true;
-        if (sender is not FrameworkElement { Tag: PersonCardVm card })
+        if (sender is not FrameworkElement { Tag: string range })
+            return;
+        _sideHistoryRange = range;
+        await RefreshSideHistoryAsync();
+    }
+
+    private async Task RefreshSideHistoryAsync()
+    {
+        if (!_hub.IsConnected)
+            return;
+        if (Interlocked.Exchange(ref _sideHistoryLoading, 1) == 1)
             return;
 
         try
         {
-            var items = await _hub.GetCallHistoryAsync(card.Id);
-            var win = new CallHistoryWindow(card.FullName, items) { Owner = this };
-            win.ShowDialog();
+            HighlightSideHistoryFilter();
+            SideHistoryHint.Text = "Carregando...";
+            var items = await _hub.GetSolicitationsAsync(_sideHistoryRange);
+            var rows = items.Select(SolicitationRowVm.From).ToList();
+            SideHistoryList.ItemsSource = rows;
+            SideHistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            SideHistoryHint.Text = _sideHistoryRange switch
+            {
+                "week" => $"Semana · {rows.Count}",
+                _ => $"Hoje · {rows.Count}"
+            };
         }
-        catch (Exception ex)
+        catch
         {
-            System.Windows.MessageBox.Show(ex.Message, "Histórico");
+            SideHistoryHint.Text = _sideHistoryRange == "week" ? "Semana" : "Hoje";
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _sideHistoryLoading, 0);
+        }
+    }
+
+    private void HighlightSideHistoryFilter()
+    {
+        StyleSideFilter(SideBtnDay, _sideHistoryRange == "day");
+        StyleSideFilter(SideBtnWeek, _sideHistoryRange == "week");
+    }
+
+    private static void StyleSideFilter(System.Windows.Controls.Button btn, bool active)
+    {
+        if (active)
+        {
+            btn.Background = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("AccentBrush");
+            btn.Foreground = System.Windows.Media.Brushes.White;
+            btn.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            btn.Background = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("BgBrush");
+            btn.Foreground = (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource("TextBrush");
+            btn.BorderThickness = new Thickness(0);
         }
     }
 

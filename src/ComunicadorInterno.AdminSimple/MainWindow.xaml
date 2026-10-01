@@ -39,7 +39,7 @@
             <StackPanel>
                 <TextBlock x:Name="HelloText" FontSize="26" FontWeight="SemiBold"
                            Foreground="{StaticResource TextBrush}"/>
-                <TextBlock Text="Clique no nome para enviar mensagem"
+                <TextBlock Text="Clique no nome para enviar Urgente"
                            FontSize="15" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
             </StackPanel>
         </DockPanel>
@@ -59,30 +59,40 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border MinWidth="160" Margin="0,0,10,10" Padding="14,12" CornerRadius="10"
+                                        <Border MinWidth="220" MinHeight="72" Margin="0,0,12,12" Padding="20,18" CornerRadius="12"
                                                 Background="{Binding CardBackground}"
                                                 BorderBrush="{StaticResource BorderBrush}"
                                                 BorderThickness="1"
                                                 Cursor="Hand"
                                                 MouseLeftButtonUp="PersonCard_Click"
                                                 Tag="{Binding}">
-                                            <DockPanel>
-                                                <Ellipse Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,10,0">
-                                                    <Ellipse.Style>
-                                                        <Style TargetType="Ellipse">
-                                                            <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                                                    <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Ellipse.Style>
-                                                </Ellipse>
-                                                <TextBlock Text="{Binding FullName}" FontSize="17" FontWeight="SemiBold"
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <Ellipse Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                        <Ellipse.Style>
+                                                            <Style TargetType="Ellipse">
+                                                                <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                                                        <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Ellipse.Style>
+                                                    </Ellipse>
+                                                    <TextBlock Text="{Binding FullName}" FontSize="22" FontWeight="SemiBold"
+                                                               Foreground="{Binding PrimaryTextBrush}"
+                                                               TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding ResponseHeader}" FontSize="14" FontWeight="SemiBold"
                                                            Foreground="{Binding PrimaryTextBrush}"
-                                                           TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                            </DockPanel>
+                                                           Margin="0,12,0,0" TextWrapping="Wrap"
+                                                           Visibility="{Binding ResponseVisible}"/>
+                                                <TextBlock Text="{Binding ResponseBody}" FontSize="18" FontWeight="SemiBold"
+                                                           Foreground="{Binding PrimaryTextBrush}"
+                                                           Margin="0,4,0,0" TextWrapping="Wrap"
+                                                           Visibility="{Binding ResponseVisible}"/>
+                                            </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

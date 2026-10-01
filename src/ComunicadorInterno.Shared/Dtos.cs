@@ -24,9 +24,9 @@ public sealed record PersonDto(
     string? LastIpAddress = null,
     string? HostName = null);
 
-public sealed record AppReleaseDto(string App, string Version, string PackagePath);
+public sealed record AppReleaseDto(string App, string Version, string PackagePath, string? PackageSha256 = null);
 
-public sealed record UpdateAvailableDto(string App, string Version, string PackagePath);
+public sealed record UpdateAvailableDto(string App, string Version, string PackagePath, string? PackageSha256 = null);
 
 public sealed record SectorDto(int Id, string Name, bool IsAdmin, int Order);
 

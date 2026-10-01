@@ -58,9 +58,10 @@ public class Call
 public class AppRelease
 {
     public int Id { get; set; }
-    /// <summary>client | admin</summary>
+    /// <summary>client | admin | admin-simple</summary>
     public string App { get; set; } = "";
     public string Version { get; set; } = "";
     public string PackagePath { get; set; } = "";
+    public string PackageSha256 { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

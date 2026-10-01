@@ -30,10 +30,10 @@ public partial class CallOverlayWindow : Window
             var btn = new WpfButton
             {
                 Content = option.Label,
-                MinWidth = 160,
-                Height = 48,
-                Margin = new Thickness(8),
-                FontSize = 16,
+                MinWidth = 200,
+                Height = 64,
+                Margin = new Thickness(10),
+                FontSize = 20,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = WpfBrushes.White,
                 BorderThickness = new Thickness(0),
