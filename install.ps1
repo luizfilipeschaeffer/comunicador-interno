@@ -66,7 +66,7 @@ while (-not $sectorName) {
 $isManager = $false
 while ($true) {
     $gestor = Read-Host "E gestor do time? (S/N)"
-    $g = ($gestor ?? "").Trim().ToUpperInvariant()
+    $g = "$gestor".Trim().ToUpperInvariant()
     if ($g -in @("S", "SIM", "Y", "YES")) { $isManager = $true; break }
     if ($g -in @("N", "NAO", "NÃO", "NO")) { $isManager = $false; break }
     Write-Host "Responda S ou N." -ForegroundColor Yellow

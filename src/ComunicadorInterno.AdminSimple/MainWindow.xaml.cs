@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         var url = await ResolveServerUrlAsync();
         if (url is null)
         {
-            SetupStatus.Text = "Servidor nÃ£o encontrado na LAN.";
+            SetupStatus.Text = "Servidor não encontrado na LAN.";
             SetupPanel.Visibility = Visibility.Visible;
             return;
         }
@@ -86,7 +86,7 @@ public partial class MainWindow : Window
         }
 
         SetupPanel.Visibility = Visibility.Collapsed;
-        HelloText.Text = $"OlÃ¡, {_identity.FullName}";
+        HelloText.Text = $"Olá, {_identity.FullName}";
         WindowState = WindowState.Normal;
         Show();
 
@@ -156,7 +156,7 @@ public partial class MainWindow : Window
 
         if (url is null)
         {
-            SetupStatus.Text = "Nenhum servidor disponÃ­vel.";
+            SetupStatus.Text = "Nenhum servidor disponível.";
             return;
         }
 
@@ -178,7 +178,7 @@ public partial class MainWindow : Window
             LocalStore.Save(AppName, _identity);
             ApplyAutostart(true);
 
-            HelloText.Text = $"OlÃ¡, {me.FullName}";
+            HelloText.Text = $"Olá, {me.FullName}";
             SetupPanel.Visibility = Visibility.Collapsed;
             WindowState = WindowState.Normal;
             Show();
@@ -303,7 +303,7 @@ public partial class MainWindow : Window
         if (urgente is null)
         {
             System.Windows.MessageBox.Show(
-                "Modelo \"Urgente\" nÃ£o encontrado no servidor.",
+                "Modelo \"Urgente\" não encontrado no servidor.",
                 "Comunicador Interno â€” Admin Simples");
             return;
         }
@@ -335,7 +335,7 @@ public partial class MainWindow : Window
         };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreFromTray());
-        menu.Items.Add("Buscar por atualizaÃ§Ã£o", null, (_, _) =>
+        menu.Items.Add("Buscar por atualização", null, (_, _) =>
             Dispatcher.Invoke(() => _ = CheckUpdateFromTrayAsync()));
         menu.Items.Add("Sair", null, (_, _) =>
         {
@@ -355,7 +355,7 @@ public partial class MainWindow : Window
                 if (url is null)
                 {
                     System.Windows.MessageBox.Show(
-                        "Servidor nÃ£o encontrado. Conecte-se antes de buscar atualizaÃ§Ã£o.",
+                        "Servidor não encontrado. Conecte-se antes de buscar atualização.",
                         "Comunicador Interno â€” Admin Simples");
                     return;
                 }
@@ -368,7 +368,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             System.Windows.MessageBox.Show(
-                "Falha ao buscar atualizaÃ§Ã£o: " + HubError.Describe(ex),
+                "Falha ao buscar atualização: " + HubError.Describe(ex),
                 "Comunicador Interno â€” Admin Simples");
         }
     }

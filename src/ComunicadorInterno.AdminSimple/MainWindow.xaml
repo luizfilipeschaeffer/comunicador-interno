@@ -39,8 +39,6 @@
             <StackPanel>
                 <TextBlock x:Name="HelloText" FontSize="26" FontWeight="SemiBold"
                            Foreground="{StaticResource TextBrush}"/>
-                <TextBlock Text="Clique no nome para enviar Urgente"
-                           FontSize="15" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
             </StackPanel>
         </DockPanel>
 
