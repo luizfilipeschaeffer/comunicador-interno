@@ -12,7 +12,8 @@ if (string.IsNullOrWhiteSpace(dataDir))
 Directory.CreateDirectory(dataDir);
 var dbPath = Path.Combine(dataDir, "comunicador.db");
 
-builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
+builder.Services.AddDbContext<AppDbContext>(o =>
+    o.UseSqlite($"Data Source={dbPath};Cache=Shared;Default Timeout=5"));
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSignalR();
 builder.Services.AddHostedService<LanDiscoveryBeacon>();

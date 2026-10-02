@@ -19,7 +19,7 @@ internal static class ClientCli
 
         var mode = args[0].Trim().ToLowerInvariant();
         if (mode is not ("--install" or "--uninstall" or "--stop" or "--start" or "--status"
-            or "install" or "uninstall" or "stop" or "start" or "status"))
+            or "--repair" or "install" or "uninstall" or "stop" or "start" or "status" or "repair"))
             return false;
 
         EnsureConsole();
@@ -38,6 +38,7 @@ internal static class ClientCli
                 "stop" => Stop(key),
                 "start" => Start(key),
                 "status" => Status(key),
+                "repair" => Repair(key),
                 _ => 1
             };
         }
@@ -150,7 +151,11 @@ internal static class ClientCli
 
         // Para o serviço/agente que seguram o .exe em ProgramData (reinstall)
         StopInstalledInstance();
-        CopyInstalledExe(sourceExe, ClientServiceConstants.InstalledExePath);
+        if (!string.Equals(
+                Path.GetFullPath(sourceExe),
+                Path.GetFullPath(ClientServiceConstants.InstalledExePath),
+                StringComparison.OrdinalIgnoreCase))
+            ClientUpdateApplier.ReplaceInstalledExe(sourceExe);
 
         var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true, IsManager = isManager };
         File.WriteAllText(ClientServiceConstants.SeedIdentityPath,
@@ -168,6 +173,7 @@ internal static class ClientCli
             enabled: true);
 
         EnsureService(ClientServiceConstants.InstalledExePath);
+        ClientApplyTask.Ensure(ClientServiceConstants.InstalledExePath);
         StartService();
         DesktopShortcut.Ensure("Comunicador Interno", ClientServiceConstants.InstalledExePath);
 
@@ -197,44 +203,6 @@ internal static class ClientCli
         SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
     }
 
-    private static void CopyInstalledExe(string sourceExe, string destExe)
-    {
-        // Se o install for executado a partir do próprio ProgramData, não precisa copiar
-        if (string.Equals(
-                Path.GetFullPath(sourceExe),
-                Path.GetFullPath(destExe),
-                StringComparison.OrdinalIgnoreCase))
-            return;
-
-        var deadline = DateTime.UtcNow.AddSeconds(20);
-        Exception? last = null;
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                File.Copy(sourceExe, destExe, overwrite: true);
-                return;
-            }
-            catch (IOException ex)
-            {
-                last = ex;
-                SessionProcessLauncher.KillAgents(destExe);
-                Thread.Sleep(400);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                last = ex;
-                SessionProcessLauncher.KillAgents(destExe);
-                Thread.Sleep(400);
-            }
-        }
-
-        throw new InvalidOperationException(
-            "Não foi possível atualizar o executável (ainda em uso). " +
-            "Tente: .\\ComunicadorInterno.Client.exe --stop --key <token> e instale de novo. " +
-            (last?.Message ?? ""));
-    }
-
     private static int Uninstall(string? key)
     {
         RequireAdmin();
@@ -243,6 +211,7 @@ internal static class ClientCli
         DeleteService();
         AutostartHelper.SetEnabled(ClientServiceConstants.LegacyTaskName,
             ClientServiceConstants.InstalledExePath, enabled: false);
+        ClientApplyTask.Delete();
         try
         {
             if (Directory.Exists(ClientServiceConstants.InstallDir))
@@ -298,6 +267,58 @@ internal static class ClientCli
             Fail("Status do agente cliente", "Serviço não instalado nesta máquina.");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Desbloqueia cliente preso em update (pending.json) e atualiza o .exe do serviço.
+    /// Use a partir do share: --repair --key TOKEN (como Admin).
+    /// </summary>
+    private static int Repair(string? key)
+    {
+        RequireAdmin();
+        RequireKey(key);
+
+        var sourceExe = Environment.ProcessPath
+            ?? throw new InvalidOperationException("Não foi possível localizar o executável atual.");
+
+        StopInstalledInstance();
+
+        // Limpa update travado
+        try { File.Delete(ClientServiceConstants.PendingUpdatePath); } catch { /* ignore */ }
+        try { File.Delete(ClientServiceConstants.IncomingExePath); } catch { /* ignore */ }
+        try { File.Delete(ClientServiceConstants.InstalledExePath + ".old"); } catch { /* ignore */ }
+
+        ClientServiceConstants.EnsureInstallDirAcl();
+        if (!string.Equals(
+                Path.GetFullPath(sourceExe),
+                Path.GetFullPath(ClientServiceConstants.InstalledExePath),
+                StringComparison.OrdinalIgnoreCase))
+            ClientUpdateApplier.ReplaceInstalledExe(sourceExe);
+
+        // Garante tarefa de logon + serviço auto
+        AutostartHelper.SetEnabled(ClientServiceConstants.LegacyTaskName,
+            ClientServiceConstants.InstalledExePath, enabled: false);
+        AutostartHelper.SetEnabled(
+            ClientServiceConstants.LegacyTaskName,
+            ClientServiceConstants.InstalledExePath,
+            arguments: "--agent",
+            enabled: true);
+        EnsureService(ClientServiceConstants.InstalledExePath);
+        ClientApplyTask.Ensure(ClientServiceConstants.InstalledExePath);
+        StartService();
+
+        Thread.Sleep(2000);
+        var agentUp = SessionProcessLauncher.IsAgentRunning(ClientServiceConstants.InstalledExePath)
+                      || SessionProcessLauncher.FindActiveSessionId() is not null;
+
+        Ok(
+            "Cliente reparado e atualizado",
+            "Pending limpo; exe novo; serviço + tarefa de apply ativos.",
+            "Exe: " + ClientServiceConstants.InstalledExePath,
+            agentUp
+                ? "Agente deve aparecer online no Admin em instantes."
+                : "No próximo logon (ou em até 5 min) o agente sobe sozinho.");
+        return 0;
     }
 
     private static void RequireKey(string? key)

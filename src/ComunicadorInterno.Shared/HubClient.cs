@@ -68,8 +68,16 @@ public sealed class HubClient : IAsyncDisposable
         EnsureHub();
         _appVersion = appVersion ?? AppVersion.Current;
         Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
-        // IP/hostname já vão no RegisterPerson; Join só snapshot + presença
-        await JoinAsync(Me.Id, _appVersion, ct);
+        // RegisterPerson já deixa online + envia snapshot. Join só reforça versão (não pode falhar o login).
+        try
+        {
+            await JoinAsync(Me.Id, _appVersion, ct);
+        }
+        catch
+        {
+            // servidor antigo / Join falhou — cadastro já concluiu
+        }
+
         return Me;
     }
 
@@ -81,10 +89,17 @@ public sealed class HubClient : IAsyncDisposable
         {
             await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
         }
-        catch
+        catch (Exception first)
         {
-            // Servidor bem antigo: só personId
-            await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+            try
+            {
+                // Servidor bem antigo: só personId
+                await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+            }
+            catch
+            {
+                throw first;
+            }
         }
 
         if (Me is null || Me.Id != personId)
@@ -250,6 +265,7 @@ public sealed class HubClient : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Me = null;
         if (_hub is not null)
         {
             await _hub.DisposeAsync();

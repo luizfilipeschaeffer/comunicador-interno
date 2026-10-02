@@ -8,7 +8,10 @@ public sealed class PresenceTracker
     private readonly ConcurrentDictionary<int, HashSet<string>> _online = new();
     private readonly ConcurrentDictionary<string, int> _connectionPerson = new();
     private readonly ConcurrentDictionary<int, string> _appVersions = new();
-    private readonly ConcurrentDictionary<int, string> _updateStates = new();
+    private readonly ConcurrentDictionary<int, (string State, DateTimeOffset Since)> _updateStates = new();
+
+    // ponytail: se o agente morrer no meio do update, o estado "updating" ficava eterno no Admin
+    private static readonly TimeSpan UpdatingExpire = TimeSpan.FromMinutes(12);
 
     public void SetOnline(int personId, string connectionId)
     {
@@ -60,11 +63,24 @@ public sealed class PresenceTracker
         if (string.IsNullOrWhiteSpace(state) || state.Equals("ok", StringComparison.OrdinalIgnoreCase))
             _updateStates.TryRemove(personId, out _);
         else
-            _updateStates[personId] = state.Trim().ToLowerInvariant();
+            _updateStates[personId] = (state.Trim().ToLowerInvariant(), DateTimeOffset.UtcNow);
     }
 
-    public string GetUpdateState(int personId) =>
-        _updateStates.TryGetValue(personId, out var s) ? s : "ok";
+    public string GetUpdateState(int personId)
+    {
+        if (!_updateStates.TryGetValue(personId, out var entry))
+            return "ok";
+
+        if (entry.State == "updating" &&
+            DateTimeOffset.UtcNow - entry.Since > UpdatingExpire)
+        {
+            // Expira: update travou (pending loop, serviço parado, etc.)
+            _updateStates[personId] = ("failed", DateTimeOffset.UtcNow);
+            return "failed";
+        }
+
+        return entry.State;
+    }
 
     public IReadOnlyCollection<string> GetConnections(int personId)
     {

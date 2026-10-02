@@ -1,3 +1,4 @@
+using System.IO;
 using System.ServiceProcess;
 using System.Windows;
 
@@ -11,16 +12,41 @@ public static class Program
         if (ClientCli.TryHandle(args, out var code))
             return code;
 
+        if (HasFlag(args, "--apply-pending") || HasFlag(args, "apply-pending"))
+            return RunApplyPending();
+
         if (HasFlag(args, "--service") || HasFlag(args, "service"))
         {
             ServiceBase.Run(new ClientWindowsService());
             return 0;
         }
 
-        // Modo agente (padrão quando lançado pelo serviço, ou --agent / execução direta)
+        // Auto-cura: se o serviço antigo travou em pending.json (>3 min), apaga e segue.
+        ClientUpdateApplier.ClearStuckPendingFromAgent();
+
         var app = new App();
         app.InitializeComponent();
         app.Run();
+        return 0;
+    }
+
+    private static int RunApplyPending()
+    {
+        try
+        {
+            ClientServiceConstants.EnsureInstallDirAcl();
+            if (!ClientUpdateApplier.TryApplyPending()
+                && File.Exists(ClientServiceConstants.PendingUpdatePath)
+                && !File.Exists(ClientServiceConstants.IncomingExePath))
+            {
+                ClientUpdateApplier.AbandonPending("incoming ausente");
+            }
+        }
+        catch
+        {
+            // tarefa periódica — falha silenciosa
+        }
+
         return 0;
     }
 

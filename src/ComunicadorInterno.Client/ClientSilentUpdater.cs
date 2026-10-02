@@ -42,14 +42,7 @@ internal sealed class ClientSilentUpdater
                     update.PackageSha256, update.Version, current, AppVersion.Current))
                 return;
 
-            var personId = _personId();
-            if (personId is int id)
-            {
-                try { await _hub.ReportUpdateStateAsync(id, "updating"); }
-                catch { /* ignore */ }
-            }
-
-            // Aguarda overlay de chamada fechar (até ~10 min) — app segue em execução
+            // Aguarda overlay de chamada fechar (até ~10 min) — app segue online nesse período
             var waitUntil = DateTime.UtcNow.AddMinutes(10);
             while (CallAlertPresenter.HasOpenAlerts && DateTime.UtcNow < waitUntil)
                 await Task.Delay(1000);
@@ -63,7 +56,19 @@ internal sealed class ClientSilentUpdater
             await CopyFileAsync(source, ClientServiceConstants.IncomingExePath);
             ClientUpdateApplier.WritePending(update.Version);
 
-            // Só então encerra para o serviço trocar o .exe e relançar
+            // Só marca "updating" quando o pacote está pronto e vamos sair —
+            // evita Admin preso em "Atualizando…" se a cópia/espera falhar.
+            var personId = _personId();
+            if (personId is int id)
+            {
+                try { await _hub.ReportUpdateStateAsync(id, "updating"); }
+                catch { /* ignore */ }
+            }
+
+            // Acorda a tarefa SYSTEM para aplicar via rename enquanto/após sairmos
+            ClientApplyTask.RunNow();
+
+            // Encerra para o serviço/tarefa trocar o .exe e relançar
             System.Windows.Application.Current?.Dispatcher.Invoke(() =>
             {
                 try { System.Windows.Application.Current.Shutdown(); }

@@ -10,6 +10,7 @@ internal sealed class ClientWindowsService : ServiceBase
     private Thread? _watchdog;
     private volatile bool _stopping;
     private int _agentPid;
+    private int _pendingApplyFailures;
     private EventWaitHandle? _stopEvent;
 
     public ClientWindowsService()
@@ -25,6 +26,25 @@ internal sealed class ClientWindowsService : ServiceBase
         _stopping = false;
         // Corrige ACL de instalações antigas (Users precisam executar o agente)
         ClientServiceConstants.EnsureInstallDirAcl();
+        // Limpa .old deixado por update (serviço ainda segurava o handle)
+        try
+        {
+            var old = ClientServiceConstants.InstalledExePath + ".old";
+            if (File.Exists(old)) File.Delete(old);
+        }
+        catch { /* ainda em uso — próxima vez */ }
+
+        var exe = File.Exists(ClientServiceConstants.InstalledExePath)
+            ? ClientServiceConstants.InstalledExePath
+            : (Environment.ProcessPath ?? ClientServiceConstants.InstalledExePath);
+        ClientApplyTask.Ensure(exe);
+        // Atualiza tarefa de logon+keep-alive (5 min) sem precisar reinstalar
+        try
+        {
+            ComunicadorInterno.Shared.AutostartHelper.SetEnabled(
+                ClientServiceConstants.LegacyTaskName, exe, arguments: "--agent", enabled: true);
+        }
+        catch { /* best-effort */ }
         try
         {
             _stopEvent = new EventWaitHandle(false, EventResetMode.ManualReset,
@@ -82,15 +102,44 @@ internal sealed class ClientWindowsService : ServiceBase
                 if (File.Exists(ClientServiceConstants.PendingUpdatePath))
                 {
                     KillTrackedAgent();
-                    ClientUpdateApplier.TryApplyPending();
-                    Thread.Sleep(500);
-                    continue;
+                    SessionProcessLauncher.KillAgents(exe);
+                    if (ClientUpdateApplier.TryApplyPending())
+                    {
+                        _pendingApplyFailures = 0;
+                    }
+                    else if (File.Exists(ClientServiceConstants.PendingUpdatePath))
+                    {
+                        _pendingApplyFailures++;
+                        // Dispara a tarefa SYSTEM (rename) — cobre serviço antigo / race
+                        ClientApplyTask.RunNow();
+                        if (ClientUpdateApplier.ShouldAbandon(_pendingApplyFailures))
+                        {
+                            ClientUpdateApplier.AbandonPending(
+                                $"falhou {_pendingApplyFailures}x consecutivas");
+                            _pendingApplyFailures = 0;
+                        }
+                        else
+                        {
+                            Thread.Sleep(1500);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        // pending limpo (incoming ausente) — segue para relançar
+                        _pendingApplyFailures = 0;
+                    }
                 }
 
                 if (!IsTrackedAgentAlive())
                 {
                     _agentPid = 0;
-                    if (SessionProcessLauncher.FindActiveSessionId() is not null)
+                    // Adota agente iniciado pela tarefa de logon (evita duplicatas e "morto" falso)
+                    if (SessionProcessLauncher.TryFindAgentPid(exe, out var existingPid))
+                    {
+                        _agentPid = existingPid;
+                    }
+                    else if (SessionProcessLauncher.FindActiveSessionId() is not null)
                     {
                         if (SessionProcessLauncher.TryLaunchAgent(exe, out var pid, out var error))
                         {

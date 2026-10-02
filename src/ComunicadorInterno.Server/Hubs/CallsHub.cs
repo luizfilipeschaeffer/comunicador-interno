@@ -82,10 +82,7 @@ public class CallsHub(
         }
         else if (!person.IsActive)
         {
-            if (!request.Reassociate)
-                throw new HubException(
-                    "Esta estação foi removida pelo administrador. Reinstale o cliente ou cadastre-se novamente.");
-
+            // Cadastro explícito com nome reativa a estação (FindByMachine não devolve inativos).
             person.FullName = request.FullName.Trim();
             person.SectorId = sector.Id;
             person.Sector = sector;
@@ -112,6 +109,10 @@ public class CallsHub(
         var dto = ToDto(person, true);
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
         await Clients.Others.SendAsync(HubEvents.PresenceChanged, person.Id, true);
+
+        // Snapshot no Register: o client não precisa chamar Join em seguida (evita falha/SQLite lock).
+        var people = await SnapshotAsync();
+        await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
         return dto;
     }
 
@@ -168,7 +169,7 @@ public class CallsHub(
         var people = await SnapshotAsync();
         await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
 
-        if (!person.Sector.IsAdmin)
+        if (person.Sector is not null && !person.Sector.IsAdmin)
             await MaybeOfferClientUpdateAsync(appVersion);
     }
 
@@ -202,9 +203,6 @@ public class CallsHub(
 
         if (!admin.Sector.IsAdmin)
             throw new HubException("Apenas o grupo ADM pode remover colaboradores.");
-
-        if (personId == byAdminPersonId)
-            throw new HubException("Não é possível remover a si mesmo.");
 
         var person = await db.People.Include(p => p.Sector)
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
@@ -575,9 +573,22 @@ public class CallsHub(
         if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
             return;
 
-        // Cliente decide pelo SHA256 do .exe local; versão só como fallback/info
+        // Builds antigas aplicam update com File.Copy no .exe do serviço → ficam
+        // presas em "Atualizando…". Só oferece update silencioso a quem já tem apply por rename.
+        // Bootstrap old→new: deploy-client-fleet.ps1 (com credencial admin local).
+        if (!CanSilentClientUpdate(appVersion))
+            return;
+
         await Clients.Caller.SendAsync(HubEvents.UpdateAvailable,
             new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256));
+    }
+
+    /// <summary>Versões &gt;= 2026.10.02 incluem apply por rename + auto-cura de pending.</summary>
+    private static bool CanSilentClientUpdate(string? appVersion)
+    {
+        if (string.IsNullOrWhiteSpace(appVersion))
+            return false;
+        return string.CompareOrdinal(appVersion.Trim(), "2026.10.02.0000") >= 0;
     }
 
     private async Task<List<PersonDto>> SnapshotAsync()
@@ -590,7 +601,7 @@ public class CallsHub(
     }
 
     private PersonDto ToDto(Person p, bool online) =>
-        new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin, online,
+        new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector?.Name ?? "", p.Sector?.IsAdmin ?? false, online,
             presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id),
             p.LastIpAddress, p.HostName, p.IsManager);
 

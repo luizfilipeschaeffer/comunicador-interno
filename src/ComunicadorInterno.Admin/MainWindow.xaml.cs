@@ -211,7 +211,38 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() => UpsertPerson(person));
 
     private void OnPersonRemoved(int personId) =>
-        Dispatcher.Invoke(() => RemovePersonFromUi(personId));
+        Dispatcher.Invoke(() =>
+        {
+            if (_identity.PersonId == personId)
+                HandleSelfRemoved();
+            else
+                RemovePersonFromUi(personId);
+        });
+
+    private void HandleSelfRemoved()
+    {
+        _identity.PersonId = null;
+        _identity.FullName = null;
+        _identity.SectorName = null;
+        LocalStore.Save(AppName, _identity);
+
+        _people.Clear();
+        _sectors.Clear();
+        NameBox.Text = "";
+        HelloText.Text = "";
+        SetupStatus.Text = "Informe o nome completo para entrar novamente.";
+        SetupPanel.Visibility = Visibility.Visible;
+        WindowState = WindowState.Normal;
+        Show();
+        Activate();
+        _ = DisposeHubAsync();
+    }
+
+    private async Task DisposeHubAsync()
+    {
+        try { await _hub.DisposeAsync(); }
+        catch { /* ignore */ }
+    }
 
     private void OnPresence(int personId, bool online) =>
         Dispatcher.Invoke(() =>
@@ -303,15 +334,14 @@ public partial class MainWindow : Window
             return;
         if (_identity.PersonId is null)
             return;
-        if (card.Id == _identity.PersonId)
-        {
-            System.Windows.MessageBox.Show("Não é possível remover a si mesmo.", "Comunicador Interno — Admin");
-            return;
-        }
 
+        var removingSelf = card.Id == _identity.PersonId;
         var confirm = System.Windows.MessageBox.Show(
-            $"Tem certeza que deseja remover {card.FullName}?\n\n" +
-            "O colaborador some do painel e só volta após novo cadastro ou reinstalação do cliente.",
+            removingSelf
+                ? $"Tem certeza que deseja remover a si mesmo ({card.FullName})?\n\n" +
+                  "Você será desconectado e precisará informar o nome novamente para entrar."
+                : $"Tem certeza que deseja remover {card.FullName}?\n\n" +
+                  "O colaborador some do painel e só volta após novo cadastro ou reinstalação do cliente.",
             "Confirmar exclusão",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
@@ -322,7 +352,10 @@ public partial class MainWindow : Window
         try
         {
             await _hub.RemovePersonAsync(card.Id, _identity.PersonId.Value);
-            RemovePersonFromUi(card.Id);
+            if (removingSelf)
+                HandleSelfRemoved();
+            else
+                RemovePersonFromUi(card.Id);
         }
         catch (Exception ex)
         {
@@ -849,7 +882,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static string PresenceText(bool online, string? updateState) =>
         updateState switch
         {
-            "updating" => "Atualizando…",
+            "updating" when online => "Atualizando…",
+            "updating" => "Offline · update travado",
             "failed" when online => "Online · falha update",
             _ => online ? "Online" : "Offline"
         };

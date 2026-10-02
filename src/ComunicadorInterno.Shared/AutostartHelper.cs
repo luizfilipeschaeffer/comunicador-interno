@@ -4,7 +4,8 @@ using System.IO;
 namespace ComunicadorInterno.Shared;
 
 /// <summary>
-/// Task Scheduler ONLOGON — sobe o agente no logon de qualquer usuário.
+/// Task Scheduler: logon + a cada 5 min — sobe o agente sem interação do usuário.
+/// O intervalo curto também desbloqueia update travado (agente apaga pending.json ao iniciar).
 /// </summary>
 public static class AutostartHelper
 {
@@ -22,7 +23,6 @@ public static class AutostartHelper
             return;
         }
 
-        // XML com GroupId Users → dispara no logon de qualquer usuário interativo
         var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-task-{Guid.NewGuid():N}.xml");
         try
         {
@@ -34,12 +34,23 @@ public static class AutostartHelper
                 <?xml version="1.0" encoding="UTF-16"?>
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
                   <RegistrationInfo>
-                    <Description>Comunicador Interno — agente no logon</Description>
+                    <Description>Comunicador Interno — agente no logon e keep-alive</Description>
                   </RegistrationInfo>
                   <Triggers>
                     <LogonTrigger>
                       <Enabled>true</Enabled>
                     </LogonTrigger>
+                    <CalendarTrigger>
+                      <Repetition>
+                        <Interval>PT5M</Interval>
+                        <StopAtDurationEnd>false</StopAtDurationEnd>
+                      </Repetition>
+                      <StartBoundary>2020-01-01T00:00:00</StartBoundary>
+                      <Enabled>true</Enabled>
+                      <ScheduleByDay>
+                        <DaysInterval>1</DaysInterval>
+                      </ScheduleByDay>
+                    </CalendarTrigger>
                   </Triggers>
                   <Principals>
                     <Principal id="Author">

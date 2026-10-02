@@ -41,18 +41,32 @@ internal static class SessionProcessLauncher
         return null;
     }
 
-    public static bool IsAgentRunning(string exePath)
+    public static bool IsAgentRunning(string exePath) =>
+        TryFindAgentPid(exePath, out _);
+
+    public static bool TryFindAgentPid(string exePath, out int processId)
     {
+        processId = 0;
         var name = Path.GetFileNameWithoutExtension(exePath);
+        var fullTarget = Path.GetFullPath(exePath);
         foreach (var p in Process.GetProcessesByName(name))
         {
             try
             {
                 if (p.Id == Environment.ProcessId) continue;
-                var path = p.MainModule?.FileName;
-                if (path is not null &&
-                    string.Equals(path, exePath, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                string? path = null;
+                try { path = p.MainModule?.FileName; } catch { /* ignore */ }
+
+                // Single-file às vezes não expõe MainModule — aceita mesmo nome
+                if (path is null ||
+                    string.Equals(Path.GetFullPath(path), fullTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!p.HasExited)
+                    {
+                        processId = p.Id;
+                        return true;
+                    }
+                }
             }
             catch
             {
