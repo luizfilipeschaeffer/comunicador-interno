@@ -1115,6 +1115,20 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         private set { if (_presenceLabel == value) return; _presenceLabel = value; OnPropertyChanged(); }
     }
 
+    public string VersionLabel
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_appVersion))
+                return "";
+            var v = _appVersion.Trim();
+            return v.StartsWith('v') || v.StartsWith('V') ? v : "v" + v;
+        }
+    }
+
+    public Visibility VersionVisibility =>
+        string.IsNullOrWhiteSpace(_appVersion) ? Visibility.Collapsed : Visibility.Visible;
+
     public string StatusLabel
     {
         get => _statusLabel;
@@ -1258,6 +1272,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsManager));
         OnPropertyChanged(nameof(ManagerBadgeVisibility));
         OnPropertyChanged(nameof(EquipmentLabel));
+        OnPropertyChanged(nameof(VersionLabel));
+        OnPropertyChanged(nameof(VersionVisibility));
         NotifyCardChrome();
         RefreshPresenceLabel();
     }

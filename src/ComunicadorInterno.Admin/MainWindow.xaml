@@ -178,9 +178,14 @@
                                                                 Foreground="{Binding PrimaryTextBrush}"
                                                                 BorderThickness="0"
                                                                 Opacity="0.75"/>
-                                                        <TextBlock Text="{Binding PresenceLabel}" FontSize="14"
-                                                                   Foreground="{Binding PresenceTextBrush}"
-                                                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                        <StackPanel VerticalAlignment="Center" Margin="8,0,0,0">
+                                                            <TextBlock Text="{Binding PresenceLabel}" FontSize="14"
+                                                                       Foreground="{Binding PresenceTextBrush}"/>
+                                                            <TextBlock Text="{Binding VersionLabel}" FontSize="11"
+                                                                       Foreground="{Binding MutedTextBrush}"
+                                                                       Opacity="0.9"
+                                                                       Visibility="{Binding VersionVisibility}"/>
+                                                        </StackPanel>
                                                     </DockPanel>
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
