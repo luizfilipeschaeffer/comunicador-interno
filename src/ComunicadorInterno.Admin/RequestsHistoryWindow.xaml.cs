@@ -94,18 +94,18 @@ public sealed class SolicitationRowVm
     public static SolicitationRowVm From(CallHistoryItemDto item)
     {
         var duration = CallFormat.ResponseDuration(item.SentAt, item.SeenAt);
-        string responseLabel;
-        if (!string.IsNullOrWhiteSpace(item.ResponseText))
-            responseLabel = $"Resposta: {item.ResponseText}";
-        else if (item.SeenAt is not null)
-            responseLabel = "Vista (sem texto)";
-        else if (item.DeliveredAt is not null)
-            responseLabel = "Entregue — aguardando resposta";
-        else
-            responseLabel = "Enviada — aguardando";
-
         var from = string.IsNullOrWhiteSpace(item.FromName) ? "?" : item.FromName!;
         var to = string.IsNullOrWhiteSpace(item.ToName) ? "?" : item.ToName!;
+
+        string responseLabel;
+        if (!string.IsNullOrWhiteSpace(item.ResponseText))
+            responseLabel = $"{to}: {item.ResponseText}";
+        else if (item.SeenAt is not null)
+            responseLabel = $"{to}: vista (sem texto)";
+        else if (item.DeliveredAt is not null)
+            responseLabel = $"{to}: aguardando resposta";
+        else
+            responseLabel = $"{to}: aguardando";
 
         var metaParts = new List<string>
         {
@@ -120,7 +120,7 @@ public sealed class SolicitationRowVm
         {
             Title = item.MessageTitle,
             SentAtLabel = CallFormat.LocalShort(item.SentAt),
-            PeopleLabel = $"{from} → {to}",
+            PeopleLabel = $"De {from} → {to}",
             ResponseLabel = responseLabel,
             MetaLabel = string.Join("  ·  ", metaParts)
         };

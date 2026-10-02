@@ -78,4 +78,5 @@ public sealed record CallHistoryItemDto(
     DateTimeOffset? SeenAt,
     string? ResponseText,
     string? FromName = null,
-    string? ToName = null);
+    string? ToName = null,
+    string? ToSectorName = null);

@@ -27,6 +27,11 @@ public partial class MainWindow : Window
     private SettingsWindow? _settingsWindow;
     private string _sideHistoryRange = "day";
     private int _sideHistoryLoading;
+    private IReadOnlyList<CallHistoryItemDto> _sideHistoryRaw = [];
+    private string _sideHistoryTypeFilter = "";
+    private string _sideHistorySectorFilter = "";
+    private bool _sideHistoryTypeComboReady;
+    private bool _sideHistorySectorComboReady;
 
     public MainWindow()
     {
@@ -520,6 +525,27 @@ public partial class MainWindow : Window
         await RefreshSideHistoryAsync();
     }
 
+    private void SideHistoryTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_sideHistoryTypeComboReady)
+            return;
+        _sideHistoryTypeFilter = SideHistoryTypeCombo.SelectedItem as string ?? "";
+        if (_sideHistoryTypeFilter is "Tipo" or "")
+            _sideHistoryTypeFilter = "";
+        ApplySideHistoryFilter();
+    }
+
+    private void SideHistorySectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_sideHistorySectorComboReady)
+            return;
+        _sideHistorySectorFilter = SideHistorySectorCombo.SelectedItem as string ?? "";
+        if (_sideHistorySectorFilter is "Setor" or "")
+            _sideHistorySectorFilter = "";
+        PopulateSideHistoryTypeCombo(_sideHistoryRaw);
+        ApplySideHistoryFilter();
+    }
+
     private async Task RefreshSideHistoryAsync()
     {
         if (!_hub.IsConnected)
@@ -530,16 +556,11 @@ public partial class MainWindow : Window
         try
         {
             HighlightSideHistoryFilter();
-            SideHistoryHint.Text = "Carregando...";
-            var items = await _hub.GetSolicitationsAsync(_sideHistoryRange);
-            var rows = items.Select(SolicitationRowVm.From).ToList();
-            SideHistoryList.ItemsSource = rows;
-            SideHistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            SideHistoryHint.Text = _sideHistoryRange switch
-            {
-                "week" => $"Semana · {rows.Count}",
-                _ => $"Hoje · {rows.Count}"
-            };
+            SideHistoryHint.Text = "...";
+            _sideHistoryRaw = EnrichSideHistorySectors(await _hub.GetSolicitationsAsync(_sideHistoryRange));
+            PopulateSideHistorySectorCombo(_sideHistoryRaw);
+            PopulateSideHistoryTypeCombo(_sideHistoryRaw);
+            ApplySideHistoryFilter();
         }
         catch
         {
@@ -550,6 +571,114 @@ public partial class MainWindow : Window
             Interlocked.Exchange(ref _sideHistoryLoading, 0);
         }
     }
+
+    private IReadOnlyList<CallHistoryItemDto> EnrichSideHistorySectors(IReadOnlyList<CallHistoryItemDto> items)
+    {
+        if (items.Count == 0)
+            return items;
+
+        var sectorByName = _people.Values
+            .GroupBy(p => p.FullName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().SectorName, StringComparer.OrdinalIgnoreCase);
+
+        return items.Select(item =>
+        {
+            if (!string.IsNullOrWhiteSpace(item.ToSectorName))
+                return item;
+            var toName = item.ToName?.Trim() ?? "";
+            if (toName.Length > 0 && sectorByName.TryGetValue(toName, out var sector)
+                && !string.IsNullOrWhiteSpace(sector))
+                return item with { ToSectorName = sector };
+            return item;
+        }).ToList();
+    }
+
+    private void PopulateSideHistorySectorCombo(IReadOnlyList<CallHistoryItemDto> items)
+    {
+        _sideHistorySectorComboReady = false;
+        var previous = _sideHistorySectorFilter;
+        var sectors = items
+            .Select(i => i.ToSectorName?.Trim() ?? "")
+            .Concat(_people.Values.Select(p => p.SectorName?.Trim() ?? ""))
+            .Concat(_sectors.Where(s => !s.IsFavorites).Select(s => s.Name?.Trim() ?? ""))
+            .Where(s => s.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var options = new List<string> { "Setor" };
+        options.AddRange(sectors);
+        SideHistorySectorCombo.ItemsSource = options;
+
+        var select = string.IsNullOrWhiteSpace(previous)
+            ? "Setor"
+            : options.FirstOrDefault(o => string.Equals(o, previous, StringComparison.OrdinalIgnoreCase))
+              ?? "Setor";
+        SideHistorySectorCombo.SelectedItem = select;
+        _sideHistorySectorFilter = select is "Setor" ? "" : select;
+        _sideHistorySectorComboReady = true;
+    }
+
+    private void PopulateSideHistoryTypeCombo(IReadOnlyList<CallHistoryItemDto> items)
+    {
+        _sideHistoryTypeComboReady = false;
+        var previous = _sideHistoryTypeFilter;
+        IEnumerable<CallHistoryItemDto> scoped = items;
+        if (!string.IsNullOrWhiteSpace(_sideHistorySectorFilter))
+        {
+            scoped = scoped.Where(i =>
+                string.Equals(i.ToSectorName?.Trim(), _sideHistorySectorFilter, StringComparison.OrdinalIgnoreCase));
+        }
+        var types = scoped
+            .Select(i => i.MessageTitle?.Trim() ?? "")
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var options = new List<string> { "Tipo" };
+        options.AddRange(types);
+        SideHistoryTypeCombo.ItemsSource = options;
+
+        var select = string.IsNullOrWhiteSpace(previous)
+            ? "Tipo"
+            : options.FirstOrDefault(o => string.Equals(o, previous, StringComparison.OrdinalIgnoreCase))
+              ?? "Tipo";
+        SideHistoryTypeCombo.SelectedItem = select;
+        _sideHistoryTypeFilter = select is "Tipo" ? "" : select;
+        _sideHistoryTypeComboReady = true;
+    }
+
+    private void ApplySideHistoryFilter()
+    {
+        IEnumerable<CallHistoryItemDto> query = _sideHistoryRaw;
+        if (!string.IsNullOrWhiteSpace(_sideHistorySectorFilter))
+        {
+            query = query.Where(i =>
+                string.Equals(i.ToSectorName?.Trim(), _sideHistorySectorFilter, StringComparison.OrdinalIgnoreCase));
+        }
+        if (!string.IsNullOrWhiteSpace(_sideHistoryTypeFilter))
+        {
+            query = query.Where(i =>
+                string.Equals(i.MessageTitle?.Trim(), _sideHistoryTypeFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Quem respondeu "Pode passar" mais recentemente fica no topo
+        var filtered = query
+            .OrderByDescending(IsPodePassarResponse)
+            .ThenByDescending(i => i.SeenAt ?? i.SentAt)
+            .Select(SolicitationRowVm.From)
+            .ToList();
+
+        SideHistoryList.ItemsSource = filtered;
+        SideHistoryEmpty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var period = _sideHistoryRange == "week" ? "Semana" : "Hoje";
+        SideHistoryHint.Text = $"{period} · {filtered.Count}";
+    }
+
+    private static bool IsPodePassarResponse(CallHistoryItemDto item) =>
+        !string.IsNullOrWhiteSpace(item.ResponseText)
+        && item.ResponseText.Contains("pode passar", StringComparison.OrdinalIgnoreCase);
 
     private void HighlightSideHistoryFilter()
     {
@@ -761,15 +890,6 @@ public partial class MainWindow : Window
 
     private void RestoreFromTray() => BringToFront();
 
-    private void RequestsHistory_Click(object sender, RoutedEventArgs e)
-    {
-        var win = new RequestsHistoryWindow(range => _hub.GetSolicitationsAsync(range))
-        {
-            Owner = this
-        };
-        win.ShowDialog();
-    }
-
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
         if (_settingsWindow is { IsVisible: true })
@@ -786,10 +906,34 @@ public partial class MainWindow : Window
         _settingsWindow.ShowDialog();
     }
 
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            TitleMaximize_Click(sender, e);
+            return;
+        }
+        if (e.ChangedButton == MouseButton.Left)
+            DragMove();
+    }
+
+    private void TitleMinimize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState.Minimized;
+
+    private void TitleMaximize_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void TitleClose_Click(object sender, RoutedEventArgs e) => Close();
+
     private void Window_StateChanged(object? sender, EventArgs e)
     {
         if (WindowState == WindowState.Minimized)
             Hide();
+
+        var maximized = WindowState == WindowState.Maximized;
+        TitleMaximizeGlyph.Text = maximized ? "❐" : "☐";
+        TitleMaximizeButton.ToolTip = maximized ? "Restaurar" : "Maximizar";
+        BorderThickness = maximized ? new Thickness(0) : new Thickness(1);
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -849,7 +993,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private bool _isAdmin;
     private bool _isManager;
     private string _machineId;
-    private bool _hasCallActivity;
     private string? _responseColorHex;
     private string? _updateState;
     private string? _appVersion;
@@ -857,6 +1000,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string? _hostName;
     private bool _isFavorite;
     private System.Windows.Threading.DispatcherTimer? _responseColorTimer;
+    private System.Windows.Threading.DispatcherTimer? _statusClearTimer;
 
     public PersonCardVm(PersonDto dto)
     {
@@ -873,7 +1017,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _lastIp = dto.LastIpAddress;
         _hostName = dto.HostName;
         _presenceLabel = PresenceText(_isOnline, _updateState);
-        _statusLabel = "Sem mensagens recentes";
+        _statusLabel = "";
         _detailLabel = "";
     }
 
@@ -968,8 +1112,21 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string StatusLabel
     {
         get => _statusLabel;
-        set { if (_statusLabel == value) return; _statusLabel = value; OnPropertyChanged(); }
+        set
+        {
+            if (_statusLabel == value) return;
+            _statusLabel = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StatusVisibility));
+            if (string.IsNullOrWhiteSpace(value))
+                StopStatusClearTimer();
+            else
+                ArmStatusClearTimer();
+        }
     }
+
+    public Visibility StatusVisibility =>
+        string.IsNullOrWhiteSpace(_statusLabel) ? Visibility.Collapsed : Visibility.Visible;
 
     public string DetailLabel
     {
@@ -979,7 +1136,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public void ApplyOutgoing(CallEventDto evt)
     {
-        _hasCallActivity = true;
         ClearResponseColor();
         StatusLabel = $"Enviada: {evt.MessageTitle}";
         DetailLabel = "";
@@ -987,7 +1143,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public void ApplyStatus(CallStatusDto status)
     {
-        _hasCallActivity = true;
         var title = string.IsNullOrWhiteSpace(status.MessageTitle) ? "Mensagem" : status.MessageTitle;
         DetailLabel = "";
 
@@ -1013,10 +1168,10 @@ public sealed class PersonCardVm : INotifyPropertyChanged
                 StatusLabel = $"Offline: {title}";
                 break;
             case "escalated":
-                StatusLabel = $"Escalado ao gestor: {title}";
+                StatusLabel = $"Encaminhado ao gestor: {title}";
                 break;
             case "unanswered":
-                StatusLabel = $"Sem resposta (sem gestor online): {title}";
+                StatusLabel = $"Sem gestor online: {title}";
                 break;
             default:
                 StatusLabel = status.Status;
@@ -1024,6 +1179,37 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         }
 
         NotifyCardChrome();
+    }
+
+    private void ArmStatusClearTimer()
+    {
+        if (_statusClearTimer is null)
+        {
+            _statusClearTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMinutes(5)
+            };
+            _statusClearTimer.Tick += (_, _) => ClearStatusMessage();
+        }
+        _statusClearTimer.Stop();
+        _statusClearTimer.Start();
+    }
+
+    private void StopStatusClearTimer()
+    {
+        _statusClearTimer?.Stop();
+    }
+
+    private void ClearStatusMessage()
+    {
+        StopStatusClearTimer();
+        if (_statusLabel.Length == 0 && _detailLabel.Length == 0)
+            return;
+        _statusLabel = "";
+        _detailLabel = "";
+        OnPropertyChanged(nameof(StatusLabel));
+        OnPropertyChanged(nameof(DetailLabel));
+        OnPropertyChanged(nameof(StatusVisibility));
     }
 
     private void FlashResponseColor(string colorHex)
@@ -1074,11 +1260,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(EquipmentLabel));
         NotifyCardChrome();
         RefreshPresenceLabel();
-        if (!_hasCallActivity)
-        {
-            StatusLabel = "Sem mensagens recentes";
-            DetailLabel = "";
-        }
     }
 
     public PersonDto ToDto() =>

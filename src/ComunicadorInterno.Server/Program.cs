@@ -111,7 +111,8 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
                 c.SeenAt,
                 c.ResponseText,
                 FromName = c.FromPerson.FullName,
-                ToName = c.ToPerson.FullName
+                ToName = c.ToPerson.FullName,
+                ToSectorName = c.ToPerson.Sector.Name
             })
             .ToListAsync();
 
@@ -127,7 +128,8 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
                 c.SeenAt,
                 c.ResponseText,
                 c.FromName,
-                c.ToName)));
+                c.ToName,
+                c.ToSectorName)));
     }
     catch (Exception ex)
     {
@@ -161,7 +163,8 @@ app.MapGet("/api/calls", async (AppDbContext db, string? range) =>
                 c.SeenAt,
                 c.ResponseText,
                 FromName = c.FromPerson.FullName,
-                ToName = c.ToPerson.FullName
+                ToName = c.ToPerson.FullName,
+                ToSectorName = c.ToPerson.Sector.Name
             })
             .ToListAsync();
 
@@ -178,7 +181,8 @@ app.MapGet("/api/calls", async (AppDbContext db, string? range) =>
                 c.SeenAt,
                 c.ResponseText,
                 c.FromName,
-                c.ToName)));
+                c.ToName,
+                c.ToSectorName)));
     }
     catch (Exception ex)
     {

@@ -14,7 +14,7 @@ public class CallsHub(
     IServiceScopeFactory scopes) : Hub
 {
     private static readonly ConcurrentDictionary<int, CancellationTokenSource> PendingEscalations = new();
-    private static readonly TimeSpan EscalateAfter = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan EscalateAfter = TimeSpan.FromSeconds(15);
     private const string EscalationResponsesJson = """[{"label":"Estou indo","color":"#2ECC71"}]""";
 
     public async Task<PersonDto> RegisterPerson(RegisterPersonRequest request)
@@ -534,7 +534,7 @@ public class CallsHub(
                 FromPersonId = call.FromPersonId,
                 ToPersonId = manager.Id,
                 ParentCallId = call.Id,
-                MessageTitle = "Escalação — sem resposta",
+                MessageTitle = "Aviso ao gestor",
                 MessageBody = info,
                 BackgroundHex = "#C0392B",
                 ResponsesJson = EscalationResponsesJson,

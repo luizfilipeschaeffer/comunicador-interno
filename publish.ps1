@@ -134,13 +134,6 @@ if (-not (Test-Path $installCmdSrc)) {
 Copy-Item -Path $installSrc -Destination $installDest -Force
 Copy-Item -Path $installCmdSrc -Destination $installCmdDest -Force
 
-# Copia script de fleet para o share (reexecutavel nas falhas)
-$fleetSrc = Join-Path $root "deploy-client-fleet.ps1"
-$fleetDest = Join-Path $shareRoot "deploy-client-fleet.ps1"
-if (Test-Path $fleetSrc) {
-    Copy-Item -Path $fleetSrc -Destination $fleetDest -Force
-}
-
 $howToSrc = Join-Path $root "COMO-INSTALAR.txt"
 $howToDest = Join-Path $shareRoot "COMO-INSTALAR.txt"
 if (Test-Path $howToSrc) {
@@ -150,20 +143,6 @@ if (Test-Path $howToSrc) {
 Write-Host "Install: $installDest"
 Write-Host "Install: $installCmdDest"
 
-# 1) Empurra o Client novo + limpa pending em todas as maquinas (admin share)
-#    ANTES de registrar o release — assim a atualizacao/reparo é automatica, sem ir em cada mesa.
-Write-Host ""
-Write-Host "=== Fleet deploy Client (reparo + update automatico) ==="
-Write-Host "Obs: C`$ exige admin local (workgroup bloqueia convidado)."
-try {
-    & $fleetSrc -SrcExe (Join-Path $stageClient "ComunicadorInterno.Client.exe") -ServerUrl $serverUrl -PromptCredential
-}
-catch {
-    Write-Warning "Fleet deploy falhou: $($_.Exception.Message)"
-    Write-Warning "Reexecute: .\deploy-client-fleet.ps1 -User Administrator"
-}
-
-# 2) Registra releases (Admin/AdminSimple via SignalR; Client ja foi empurrado na frota)
 Register-Release "admin" $ver $adminPath $adminPub.Sha256
 Register-Release "admin-simple" $ver $adminSimplePath $adminSimplePub.Sha256
 Register-Release "client" $ver $clientPath $clientPub.Sha256
@@ -186,8 +165,6 @@ Write-Host "  Share:  $adminSimplePath"
 Write-Host "  Share:  $clientPath"
 Write-Host "  Share:  $installDest"
 Write-Host "  Share:  $installCmdDest"
-Write-Host "  Fleet:  $fleetDest"
 Write-Host ""
-Write-Host "Client: atualizado via fleet (admin share). Falhas: .\deploy-client-fleet.ps1"
 Write-Host "Producao (Portainer/Linux): docker compose up -d / GitOps"
 Write-Host "Dev Windows Desktop:       .\start-server.ps1"

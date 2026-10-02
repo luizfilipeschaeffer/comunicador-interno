@@ -235,7 +235,8 @@ public sealed class HubClient : IAsyncDisposable
             {
                 var filled = item with
                 {
-                    ToName = string.IsNullOrWhiteSpace(item.ToName) ? person.FullName : item.ToName
+                    ToName = string.IsNullOrWhiteSpace(item.ToName) ? person.FullName : item.ToName,
+                    ToSectorName = string.IsNullOrWhiteSpace(item.ToSectorName) ? person.SectorName : item.ToSectorName
                 };
                 byId[filled.CallId] = filled;
             }
