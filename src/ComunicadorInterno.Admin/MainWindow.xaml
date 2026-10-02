@@ -5,9 +5,8 @@
         Title="Comunicador Interno — Admin"
         Height="780" Width="1280"
         MinHeight="560" MinWidth="1000"
-        Background="{StaticResource BgBrush}"
-        BorderBrush="{StaticResource BorderBrush}"
-        BorderThickness="1"
+        Background="Transparent"
+        BorderThickness="0"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         ResizeMode="CanResize"
@@ -17,10 +16,16 @@
         <shell:WindowChrome CaptionHeight="36"
                             ResizeBorderThickness="6"
                             GlassFrameThickness="0"
-                            CornerRadius="0"
+                            CornerRadius="12"
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
+    <Border x:Name="RootChromeBorder"
+            Background="{StaticResource BgBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="12"
+            ClipToBounds="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="36"/>
@@ -28,10 +33,12 @@
         </Grid.RowDefinitions>
 
         <!-- Barra de título -->
-        <Border Grid.Row="0"
+        <Border x:Name="TitleBarBorder"
+                Grid.Row="0"
                 Background="{StaticResource BgBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,0,0,1"
+                CornerRadius="12,12,0,0"
                 MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -113,8 +120,6 @@
         <!-- Main -->
         <StackPanel Grid.Row="0" Margin="0,0,0,16">
             <TextBlock x:Name="HelloText" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
-            <TextBlock Text="Clique no card para enviar · Botão direito no nome: editar / favoritar · Histórico à direita"
-                       FontSize="15" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"/>
         </StackPanel>
 
         <Grid Grid.Row="1">
@@ -337,4 +342,5 @@
         </Grid>
         </Grid>
     </Grid>
+    </Border>
 </Window>

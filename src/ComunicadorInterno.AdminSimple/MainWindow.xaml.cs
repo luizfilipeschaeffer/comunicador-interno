@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using ComunicadorInterno.Shared;
@@ -30,6 +31,8 @@ public partial class MainWindow : Window
         SectorList.ItemsSource = _sectors;
 
         InitTray();
+        SourceInitialized += (_, _) =>
+            NativeWindowChrome.TryEnableRoundedCorners(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         _discovery.ServersChanged += OnServersChanged;
         OnServersChanged(_discovery.CurrentServers);
 
@@ -227,46 +230,104 @@ public partial class MainWindow : Window
     {
         _people.Clear();
         _sectors.Clear();
-        foreach (var group in people
+        var meId = _identity.PersonId;
+        var list = people.Where(p => meId is null || p.Id != meId).ToList();
+
+        var favIds = _identity.PersonId is int adminId
+            ? AdminFavoritesStore.Load(adminId)
+            : [];
+
+        foreach (var p in list)
+        {
+            var card = new PersonCardVm(p);
+            card.SetFavorite(favIds.Contains(p.Id));
+            _people[p.Id] = card;
+        }
+
+        var favorites = list
+            .Where(p => favIds.Contains(p.Id))
+            .OrderBy(p => p.FullName)
+            .ToList();
+        if (favorites.Count > 0)
+        {
+            var favGroup = new SectorGroupVm("★ Favoritos", isFavorites: true);
+            foreach (var p in favorites)
+                favGroup.People.Add(_people[p.Id]);
+            _sectors.Add(favGroup);
+        }
+
+        foreach (var group in list
                      .OrderBy(p => p.IsAdmin ? 0 : 1)
                      .ThenBy(p => p.SectorName)
                      .GroupBy(p => new { p.SectorId, p.SectorName }))
         {
             var sectorVm = new SectorGroupVm(group.Key.SectorName);
             foreach (var p in group.OrderByDescending(x => x.IsOnline).ThenBy(x => x.FullName))
-            {
-                var card = new PersonCardVm(p);
-                _people[p.Id] = card;
-                sectorVm.People.Add(card);
-            }
+                sectorVm.People.Add(_people[p.Id]);
             _sectors.Add(sectorVm);
         }
     }
 
+    private void RefreshFavoritesSection()
+    {
+        var existing = _sectors.FirstOrDefault(s => s.IsFavorites);
+        if (existing is not null)
+            _sectors.Remove(existing);
+
+        if (_identity.PersonId is not int adminId)
+            return;
+
+        var favIds = AdminFavoritesStore.Load(adminId);
+        foreach (var card in _people.Values)
+            card.SetFavorite(favIds.Contains(card.Id));
+
+        var favorites = _people.Values
+            .Where(p => favIds.Contains(p.Id))
+            .OrderBy(p => p.FullName)
+            .ToList();
+        if (favorites.Count == 0)
+            return;
+
+        var favGroup = new SectorGroupVm("★ Favoritos", isFavorites: true);
+        foreach (var card in favorites)
+            favGroup.People.Add(card);
+        _sectors.Insert(0, favGroup);
+    }
+
     private void UpsertPerson(PersonDto person)
     {
+        if (_identity.PersonId is int meId && person.Id == meId)
+            return;
+
+        var fav = _identity.PersonId is int adminId && AdminFavoritesStore.IsFavorite(adminId, person.Id);
+
         if (_people.TryGetValue(person.Id, out var existing))
         {
             existing.Update(person);
+            existing.SetFavorite(fav);
             if (!string.Equals(existing.SectorName, person.SectorName, StringComparison.Ordinal))
                 Rebuild(_people.Values.Select(v => v.ToDto()).Append(person).GroupBy(p => p.Id).Select(g => g.Last()).ToList());
+            else
+                RefreshFavoritesSection();
             return;
         }
 
-        var sector = _sectors.FirstOrDefault(s => s.Name == person.SectorName);
+        var sector = _sectors.FirstOrDefault(s => !s.IsFavorites && s.Name == person.SectorName);
         if (sector is null)
         {
             sector = new SectorGroupVm(person.SectorName);
-            var insertAt = person.IsAdmin ? 0 : _sectors.Count;
+            var insertAt = person.IsAdmin ? (_sectors.Any(s => s.IsFavorites) ? 1 : 0) : _sectors.Count;
             _sectors.Insert(Math.Min(insertAt, _sectors.Count), sector);
         }
 
         var card = new PersonCardVm(person);
+        card.SetFavorite(fav);
         _people[person.Id] = card;
         var idx = sector.People.ToList().FindIndex(p =>
             string.Compare(p.FullName, person.FullName, StringComparison.OrdinalIgnoreCase) > 0);
         if (idx < 0) sector.People.Add(card);
         else sector.People.Insert(idx, card);
+        RefreshFavoritesSection();
     }
 
     private void RemovePersonFromUi(int personId)
@@ -279,6 +340,38 @@ public partial class MainWindow : Window
             if (sector.People.Remove(card) && sector.People.Count == 0)
                 _sectors.Remove(sector);
         }
+
+        if (_identity.PersonId is int adminId)
+        {
+            var favs = AdminFavoritesStore.Load(adminId);
+            if (favs.Remove(personId))
+                AdminFavoritesStore.Save(adminId, favs);
+        }
+        RefreshFavoritesSection();
+    }
+
+    private static PersonCardVm? CardFromMenuItem(object sender)
+    {
+        if (sender is not MenuItem item)
+            return null;
+        if (item.DataContext is PersonCardVm fromItem)
+            return fromItem;
+        if (item.Parent is ContextMenu { DataContext: PersonCardVm fromMenu })
+            return fromMenu;
+        if (item.Parent is ContextMenu { PlacementTarget: FrameworkElement { DataContext: PersonCardVm fromTarget } })
+            return fromTarget;
+        return null;
+    }
+
+    private void ToggleFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        var card = CardFromMenuItem(sender);
+        if (card is null || _identity.PersonId is not int adminId)
+            return;
+
+        var nowFav = AdminFavoritesStore.Toggle(adminId, card.Id);
+        card.SetFavorite(nowFav);
+        RefreshFavoritesSection();
     }
 
     private async void PersonCard_Click(object sender, MouseButtonEventArgs e)
@@ -429,9 +522,10 @@ public partial class MainWindow : Window
     }
 }
 
-public sealed class SectorGroupVm(string name)
+public sealed class SectorGroupVm(string name, bool isFavorites = false)
 {
     public string Name { get; } = name;
+    public bool IsFavorites { get; } = isFavorites;
     public ObservableCollection<PersonCardVm> People { get; } = [];
 }
 
@@ -440,7 +534,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static readonly SolidColorBrush OfflineCard = BrushFromHex("#FFFFFF");
     private static readonly SolidColorBrush OnlineCard = BrushFromHex("#E6F7EF");
     private static readonly SolidColorBrush WaitingCard = BrushFromHex("#F5C542");
-    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#22C55E");
+    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#2F6FED");
     private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
     private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
 
@@ -458,6 +552,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private bool _answered;
     private string _responseHeader = "";
     private string _responseBody = "";
+    private bool _isFavorite;
     private System.Windows.Threading.DispatcherTimer? _colorTimer;
 
     public PersonCardVm(PersonDto dto)
@@ -483,6 +578,19 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
     public bool IsManager => _isManager;
+    public bool IsFavorite => _isFavorite;
+    public string FavoriteMenuHeader => _isFavorite ? "Remover dos favoritos" : "Favoritar";
+    public string FavoriteGlyph => "★";
+    public Visibility FavoriteGlyphVisibility => _isFavorite ? Visibility.Visible : Visibility.Collapsed;
+
+    public void SetFavorite(bool value)
+    {
+        if (_isFavorite == value) return;
+        _isFavorite = value;
+        OnPropertyChanged(nameof(IsFavorite));
+        OnPropertyChanged(nameof(FavoriteMenuHeader));
+        OnPropertyChanged(nameof(FavoriteGlyphVisibility));
+    }
 
     public string ResponseHeader => _responseHeader;
     public string ResponseBody => _responseBody;

@@ -41,6 +41,8 @@ public partial class MainWindow : Window
         StartWithWindowsCheck.IsChecked = _identity.StartWithWindows;
 
         InitTray();
+        SourceInitialized += (_, _) =>
+            NativeWindowChrome.TryEnableRoundedCorners(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         _discovery.ServersChanged += OnServersChanged;
         OnServersChanged(_discovery.CurrentServers);
 
@@ -933,7 +935,9 @@ public partial class MainWindow : Window
         var maximized = WindowState == WindowState.Maximized;
         TitleMaximizeGlyph.Text = maximized ? "❐" : "☐";
         TitleMaximizeButton.ToolTip = maximized ? "Restaurar" : "Maximizar";
-        BorderThickness = maximized ? new Thickness(0) : new Thickness(1);
+        RootChromeBorder.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(12);
+        RootChromeBorder.BorderThickness = maximized ? new Thickness(0) : new Thickness(1);
+        TitleBarBorder.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(12, 12, 0, 0);
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -975,6 +979,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush OfflineCard = BrushFromHex("#FFFFFF");
     private static readonly SolidColorBrush OnlineCard = BrushFromHex("#E6F7EF");
+    private static readonly SolidColorBrush WaitingCard = BrushFromHex("#F5C542");
+    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#2F6FED");
     private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
     private static readonly SolidColorBrush LightMuted = BrushFromHex("#D0D9E6");
     private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
@@ -993,13 +999,13 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private bool _isAdmin;
     private bool _isManager;
     private string _machineId;
-    private string? _responseColorHex;
+    private bool _waiting;
+    private bool _answered;
     private string? _updateState;
     private string? _appVersion;
     private string? _lastIp;
     private string? _hostName;
     private bool _isFavorite;
-    private System.Windows.Threading.DispatcherTimer? _responseColorTimer;
     private System.Windows.Threading.DispatcherTimer? _statusClearTimer;
 
     public PersonCardVm(PersonDto dto)
@@ -1061,8 +1067,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     {
         get
         {
-            if (!string.IsNullOrWhiteSpace(_responseColorHex))
-                return BrushFromHex(_responseColorHex);
+            if (_answered) return AnsweredCard;
+            if (_waiting) return WaitingCard;
             return _isOnline ? OnlineCard : OfflineCard;
         }
     }
@@ -1136,7 +1142,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public void ApplyOutgoing(CallEventDto evt)
     {
-        ClearResponseColor();
+        MarkWaiting();
         StatusLabel = $"Enviada: {evt.MessageTitle}";
         DetailLabel = "";
     }
@@ -1149,35 +1155,55 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         switch (status.Status)
         {
             case "sent":
-                ClearResponseColor();
-                StatusLabel = $"Enviada: {title}";
-                break;
             case "delivered":
-                StatusLabel = $"Entregue: {title}";
+            case "offline":
+            case "escalated":
+            case "unanswered":
+                MarkWaiting();
+                StatusLabel = status.Status switch
+                {
+                    "delivered" => $"Entregue: {title}",
+                    "offline" => $"Offline: {title}",
+                    "escalated" => $"Encaminhado ao gestor: {title}",
+                    "unanswered" => $"Sem gestor online: {title}",
+                    _ => $"Enviada: {title}"
+                };
                 break;
             case "seen":
+                MarkAnswered();
                 StatusLabel = !string.IsNullOrWhiteSpace(status.Response)
                     ? (!string.IsNullOrWhiteSpace(status.ResponderName)
                         ? $"{status.ResponderName}: {status.Response}"
                         : $"Resposta: {status.Response}")
                     : $"Vista: {title}";
-                if (!string.IsNullOrWhiteSpace(status.ResponseColorHex))
-                    FlashResponseColor(status.ResponseColorHex);
-                break;
-            case "offline":
-                StatusLabel = $"Offline: {title}";
-                break;
-            case "escalated":
-                StatusLabel = $"Encaminhado ao gestor: {title}";
-                break;
-            case "unanswered":
-                StatusLabel = $"Sem gestor online: {title}";
                 break;
             default:
                 StatusLabel = status.Status;
                 break;
         }
 
+        NotifyCardChrome();
+    }
+
+    private void MarkWaiting()
+    {
+        _answered = false;
+        _waiting = true;
+        NotifyCardChrome();
+    }
+
+    private void MarkAnswered()
+    {
+        _waiting = false;
+        _answered = true;
+        NotifyCardChrome();
+    }
+
+    private void ClearCallHighlight()
+    {
+        if (!_waiting && !_answered) return;
+        _waiting = false;
+        _answered = false;
         NotifyCardChrome();
     }
 
@@ -1203,6 +1229,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private void ClearStatusMessage()
     {
         StopStatusClearTimer();
+        ClearCallHighlight();
         if (_statusLabel.Length == 0 && _detailLabel.Length == 0)
             return;
         _statusLabel = "";
@@ -1210,33 +1237,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(StatusLabel));
         OnPropertyChanged(nameof(DetailLabel));
         OnPropertyChanged(nameof(StatusVisibility));
-    }
-
-    private void FlashResponseColor(string colorHex)
-    {
-        _responseColorTimer?.Stop();
-        _responseColorHex = colorHex;
-        NotifyCardChrome();
-
-        _responseColorTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(30)
-        };
-        _responseColorTimer.Tick += (_, _) =>
-        {
-            _responseColorTimer.Stop();
-            ClearResponseColor();
-        };
-        _responseColorTimer.Start();
-    }
-
-    private void ClearResponseColor()
-    {
-        _responseColorTimer?.Stop();
-        _responseColorTimer = null;
-        if (_responseColorHex is null) return;
-        _responseColorHex = null;
-        NotifyCardChrome();
     }
 
     public void Update(PersonDto dto)
