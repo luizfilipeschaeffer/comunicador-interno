@@ -210,6 +210,13 @@
 
                                                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                                                         Margin="0,28,0,8">
+                                                                <Border Visibility="{Binding ManagerBadgeVisibility}"
+                                                                        Background="#1A6B4A" CornerRadius="4"
+                                                                        Padding="6,2" Margin="0,0,0,6"
+                                                                        HorizontalAlignment="Center">
+                                                                    <TextBlock Text="Gestor" FontSize="11" FontWeight="SemiBold"
+                                                                               Foreground="#F2F5F9"/>
+                                                                </Border>
                                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                                                     <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
                                                                                Foreground="#E6B422" Margin="0,0,6,0"
@@ -228,13 +235,6 @@
                                                                             </ContextMenu>
                                                                         </TextBlock.ContextMenu>
                                                                     </TextBlock>
-                                                                    <Border Visibility="{Binding ManagerBadgeVisibility}"
-                                                                            Background="#1A6B4A" CornerRadius="4"
-                                                                            Padding="6,2" Margin="8,0,0,0"
-                                                                            VerticalAlignment="Center">
-                                                                        <TextBlock Text="Gestor" FontSize="11" FontWeight="SemiBold"
-                                                                                   Foreground="#F2F5F9"/>
-                                                                    </Border>
                                                                 </StackPanel>
                                                                 <TextBlock Text="{Binding EquipmentLabel}" FontSize="11"
                                                                            Foreground="{Binding MutedTextBrush}"

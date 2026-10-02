@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using ComunicadorInterno.Shared;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
 
 namespace ComunicadorInterno.Client;
 
@@ -13,6 +15,7 @@ public partial class MainWindow : Window
     private readonly HubClient _hub = new();
     private readonly LanDiscoveryListener _discovery = new();
     private ClientSilentUpdater? _updater;
+    private Forms.NotifyIcon? _tray;
     private bool _serviceStopRequested;
     private CancellationTokenSource? _connectCts;
     private CancellationTokenSource? _updaterCts;
@@ -36,6 +39,8 @@ public partial class MainWindow : Window
         ShowInTaskbar = false;
         WindowState = WindowState.Minimized;
         Visibility = Visibility.Hidden;
+
+        InitTray();
 
         _discovery.ServersChanged += OnServersChanged;
         OnServersChanged(_discovery.CurrentServers);
@@ -239,6 +244,42 @@ public partial class MainWindow : Window
             string.IsNullOrWhiteSpace(_identity.FullName) ? "Agente" : _identity.FullName!);
     }
 
+    private void InitTray()
+    {
+        _tray = new Forms.NotifyIcon
+        {
+            Text = "Comunicador Interno",
+            Visible = true,
+            Icon = LoadAppIcon()
+        };
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left)
+                BringToFront();
+        };
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Buscar atualização", null, (_, _) =>
+            Dispatcher.Invoke(() => _ = CheckUpdateFromTrayAsync()));
+        _tray.ContextMenuStrip = menu;
+    }
+
+    private async Task CheckUpdateFromTrayAsync()
+    {
+        if (_updater is null) return;
+        await _updater.CheckNowAsync();
+    }
+
+    private static Drawing.Icon LoadAppIcon()
+    {
+        var exe = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(exe))
+        {
+            try { return Drawing.Icon.ExtractAssociatedIcon(exe) ?? Drawing.SystemIcons.Application; }
+            catch { /* fall through */ }
+        }
+        return Drawing.SystemIcons.Application;
+    }
+
     private void ShowSetup()
     {
         SetupPanel.Visibility = Visibility.Visible;
@@ -361,6 +402,11 @@ public partial class MainWindow : Window
         _updaterCts?.Cancel();
         _connectCts?.Cancel();
         _discovery.Dispose();
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+        }
         await _hub.DisposeAsync();
         base.OnClosed(e);
     }

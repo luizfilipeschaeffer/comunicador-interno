@@ -1,10 +1,13 @@
 using System.IO;
 using ComunicadorInterno.Shared;
+using WpfMessageBox = System.Windows.MessageBox;
+using WpfMessageBoxButton = System.Windows.MessageBoxButton;
+using WpfMessageBoxImage = System.Windows.MessageBoxImage;
 
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Update do Client: automático 1×/dia às 12:30; manual via Admin.
+/// Update do Client: automático 1×/dia às 12:30; manual via Admin ou tray.
 /// Se não conseguir aplicar, aborta, reporta "outdated" e permanece online.
 /// </summary>
 internal sealed class ClientSilentUpdater
@@ -30,8 +33,64 @@ internal sealed class ClientSilentUpdater
         _ = Task.Run(() => RunAsync(update, isDaily: false));
     }
 
+    /// <summary>Checagem manual (menu do tray / atalho).</summary>
+    public async Task CheckNowAsync()
+    {
+        try
+        {
+            if (!_hub.IsConnected)
+            {
+                ShowInfo(
+                    "Servidor não encontrado. Aguarde o cliente conectar antes de buscar atualização.");
+                return;
+            }
+
+            var current = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
+                return;
+
+            var release = await _hub.GetReleaseAsync("client");
+            if (release is null || string.IsNullOrWhiteSpace(release.PackagePath)
+                || !FileSha256.NeedsUpdate(
+                    release.PackageSha256, release.Version, current, AppVersion.Current))
+            {
+                ShowInfo($"O Client já está na versão mais recente ({AppVersion.Current}).");
+                await ReportStateSafeAsync("ok");
+                return;
+            }
+
+            var applied = await RunAsync(
+                new UpdateAvailableDto(
+                    "client", release.Version, release.PackagePath, release.PackageSha256),
+                isDaily: false,
+                force: true);
+
+            if (!applied)
+            {
+                ShowInfo(
+                    "Não foi possível aplicar a atualização agora. O cliente segue online e tentará de novo automaticamente.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowInfo("Falha ao buscar atualização: " + HubError.Describe(ex));
+        }
+    }
+
     public void StartDailySchedule(CancellationToken ct) =>
         _ = Task.Run(() => DailyLoopAsync(ct), ct);
+
+    private static void ShowInfo(string message)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null)
+            return;
+        dispatcher.Invoke(() => WpfMessageBox.Show(
+            message,
+            "Comunicador Interno",
+            WpfMessageBoxButton.OK,
+            WpfMessageBoxImage.Information));
+    }
 
     private async Task DailyLoopAsync(CancellationToken ct)
     {
@@ -58,7 +117,7 @@ internal sealed class ClientSilentUpdater
                     continue;
                 }
 
-                await RunAsync(
+                _ = await RunAsync(
                     new UpdateAvailableDto(
                         "client", release.Version, release.PackagePath, release.PackageSha256),
                     isDaily: true);
@@ -75,29 +134,30 @@ internal sealed class ClientSilentUpdater
         }
     }
 
-    private async Task RunAsync(UpdateAvailableDto update, bool isDaily)
+    /// <returns>true se o apply iniciou o shutdown; false se falhou/pulou.</returns>
+    private async Task<bool> RunAsync(UpdateAvailableDto update, bool isDaily, bool force = false)
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1)
-            return;
+            return false;
 
         try
         {
-            if (!isDaily && DateTime.UtcNow < _nextRetryUtc)
-                return;
+            if (!force && !isDaily && DateTime.UtcNow < _nextRetryUtc)
+                return false;
 
             if (isDaily && AlreadyRanToday())
-                return;
+                return false;
 
             var current = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
-                return;
+                return false;
 
             if (!FileSha256.NeedsUpdate(
                     update.PackageSha256, update.Version, current, AppVersion.Current))
             {
                 if (isDaily) MarkRanToday();
                 await ReportStateSafeAsync("ok");
-                return;
+                return false;
             }
 
             // Já sabemos que está desatualizado — se a aplicação falhar, admin vê isso.
@@ -132,12 +192,13 @@ internal sealed class ClientSilentUpdater
                     try { System.Windows.Application.Current.Shutdown(); }
                     catch { Environment.Exit(0); }
                 });
-                return;
+                return true;
             }
 
             // Não deu: limpa pending e segue online como desatualizado
             ClientUpdateApplier.AbandonPending("timeout/falha no apply — abortado sem derrubar o agente");
             await ReportOutdatedSafeAsync();
+            return false;
         }
         catch
         {
@@ -148,6 +209,7 @@ internal sealed class ClientSilentUpdater
                 _nextRetryUtc = DateTime.UtcNow.AddMinutes(15);
 
             await ReportOutdatedSafeAsync();
+            return false;
         }
         finally
         {

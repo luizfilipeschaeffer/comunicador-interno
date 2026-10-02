@@ -737,7 +737,7 @@ public partial class MainWindow : Window
         };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreFromTray());
-        menu.Items.Add("Buscar por atualização (este Admin)", null, (_, _) =>
+        menu.Items.Add("Buscar atualização", null, (_, _) =>
             Dispatcher.Invoke(() => _ = CheckUpdateFromTrayAsync()));
         menu.Items.Add("Atualizar clients agora (manual)", null, (_, _) =>
             Dispatcher.Invoke(() => _ = PushClientUpdateFromTrayAsync()));
