@@ -93,7 +93,6 @@ public partial class App : System.Windows.Application
                 return;
 
             var identity = LocalStore.Load("Client");
-            // Sempre aplica nome/setor do seed (reinstall / primeira vez)
             identity.FullName = name.Trim();
             identity.SectorName = sector.Trim();
             if (root.TryGetProperty("Reassociate", out var re) && re.ValueKind is JsonValueKind.True)
@@ -101,6 +100,10 @@ public partial class App : System.Windows.Application
             if (root.TryGetProperty("IsManager", out var mgr))
                 identity.IsManager = mgr.ValueKind is JsonValueKind.True;
             LocalStore.Save("Client", identity);
+
+            // Consome o seed: sem isso, todo boot reaplicava o nome do install e
+            // com Reassociate=true sobrescrevia rename feito pelo Admin no servidor.
+            try { File.Delete(seedPath); } catch { /* best-effort */ }
         }
         catch
         {

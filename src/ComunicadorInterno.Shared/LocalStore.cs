@@ -11,6 +11,10 @@ public sealed class LocalIdentity
     public string? PreferredInstanceId { get; set; }
     public string? ManualServerUrl { get; set; }
     public bool StartWithWindows { get; set; } = true;
+    /// <summary>Admin: mostrar IP/hostname nos cards (padrão off).</summary>
+    public bool ShowEquipmentOnGrid { get; set; }
+    /// <summary>Admin: mostrar versão do client nos cards (padrão off).</summary>
+    public bool ShowClientVersionOnGrid { get; set; }
     /// <summary>True após install/seed — permite reativar pessoa removida no servidor.</summary>
     public bool PendingReassociate { get; set; }
     /// <summary>Gestor do time — recebe escalação se o colaborador não responder em 5s.</summary>

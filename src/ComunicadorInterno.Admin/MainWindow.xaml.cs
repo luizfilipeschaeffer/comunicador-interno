@@ -39,6 +39,7 @@ public partial class MainWindow : Window
         _identity = LocalStore.Load(AppName);
         SectorList.ItemsSource = _sectors;
         StartWithWindowsCheck.IsChecked = _identity.StartWithWindows;
+        ApplyGridDisplayPrefs();
 
         InitTray();
         SourceInitialized += (_, _) =>
@@ -422,6 +423,12 @@ public partial class MainWindow : Window
         {
             var updated = await _hub.RenamePersonAsync(card.Id, dialog.ResultName, adminId);
             UpsertPerson(updated);
+            if (updated.Id == _identity.PersonId)
+            {
+                _identity.FullName = updated.FullName;
+                LocalStore.Save(AppName, _identity);
+                HelloText.Text = $"Olá, {updated.FullName}";
+            }
         }
         catch (Exception ex)
         {
@@ -900,7 +907,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_identity, AppName, _connectionStatus, ApplyAutostart)
+        _settingsWindow = new SettingsWindow(_identity, AppName, _connectionStatus, ApplyAutostart, ApplyGridDisplayPrefs)
         {
             Owner = this
         };
@@ -955,6 +962,13 @@ public partial class MainWindow : Window
             AutostartHelper.SetEnabled(TaskName, exe, enabled);
     }
 
+    private void ApplyGridDisplayPrefs()
+    {
+        PersonCardVm.SetGridDisplayPrefs(_identity.ShowEquipmentOnGrid, _identity.ShowClientVersionOnGrid);
+        foreach (var card in _people.Values)
+            card.NotifyGridDisplayChanged();
+    }
+
     protected override async void OnClosed(EventArgs e)
     {
         _discovery.Dispose();
@@ -979,15 +993,13 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush OfflineCard = BrushFromHex("#FFFFFF");
     private static readonly SolidColorBrush OnlineCard = BrushFromHex("#E6F7EF");
-    private static readonly SolidColorBrush WaitingCard = BrushFromHex("#F5C542");
-    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#2F6FED");
-    private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
-    private static readonly SolidColorBrush LightMuted = BrushFromHex("#D0D9E6");
+    private static readonly SolidColorBrush WaitingFooter = BrushFromHex("#F5C542");
+    private static readonly SolidColorBrush AnsweredFooter = BrushFromHex("#2F6FED");
+    private static readonly SolidColorBrush DefaultBorder = BrushFromHex("#D5DCE6");
     private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
+    private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
     private static readonly SolidColorBrush DarkMuted = BrushFromHex("#5B6B7C");
-    private static readonly SolidColorBrush OnlineOnDark = BrushFromHex("#7DFFC0");
     private static readonly SolidColorBrush OnlineOnLight = BrushFromHex("#0A6B45");
-    private static readonly SolidColorBrush OfflineOnDark = BrushFromHex("#B8C4D6");
     private static readonly SolidColorBrush OfflineOnLight = BrushFromHex("#5B6B7C");
 
     private bool _isOnline;
@@ -1007,6 +1019,20 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string? _hostName;
     private bool _isFavorite;
     private System.Windows.Threading.DispatcherTimer? _statusClearTimer;
+    private static bool _showEquipmentOnGrid;
+    private static bool _showClientVersionOnGrid;
+
+    public static void SetGridDisplayPrefs(bool showEquipment, bool showClientVersion)
+    {
+        _showEquipmentOnGrid = showEquipment;
+        _showClientVersionOnGrid = showClientVersion;
+    }
+
+    public void NotifyGridDisplayChanged()
+    {
+        OnPropertyChanged(nameof(EquipmentVisibility));
+        OnPropertyChanged(nameof(VersionVisibility));
+    }
 
     public PersonCardVm(PersonDto dto)
     {
@@ -1031,6 +1057,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public int SectorId { get; private set; }
     public string SectorName => _sectorName;
     public string FullName => _fullName;
+    public string DisplayName => _fullName.ToUpperInvariant();
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
     public bool IsManager => _isManager;
@@ -1063,38 +1090,56 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         }
     }
 
-    public System.Windows.Media.Brush CardBackground
+    public Visibility EquipmentVisibility =>
+        _showEquipmentOnGrid && EquipmentLabel.Length > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    public System.Windows.Media.Brush CardBodyBackground =>
+        _isOnline ? OnlineCard : OfflineCard;
+
+    /// <summary>Compat: bindings antigos / NotifyCardChrome.</summary>
+    public System.Windows.Media.Brush CardBackground => CardBodyBackground;
+
+    /// <summary>Preenche os cantos inferiores arredondados com a cor do rodapé.</summary>
+    public System.Windows.Media.Brush CardShellBackground =>
+        HasStatusFooter ? StatusFooterBrush : CardBodyBackground;
+
+    public CornerRadius BodyCornerRadius =>
+        HasStatusFooter ? new CornerRadius(14, 14, 0, 0) : new CornerRadius(14);
+
+    private bool HasStatusFooter =>
+        (_waiting || _answered) && !string.IsNullOrWhiteSpace(_statusLabel);
+
+    public System.Windows.Media.Brush StatusFooterBrush
     {
         get
         {
-            if (_answered) return AnsweredCard;
-            if (_waiting) return WaitingCard;
-            return _isOnline ? OnlineCard : OfflineCard;
+            if (_answered) return AnsweredFooter;
+            if (_waiting) return WaitingFooter;
+            return WaitingFooter;
         }
     }
 
-    public System.Windows.Media.Brush PrimaryTextBrush =>
-        IsLightBackground ? DarkText : LightText;
+    public System.Windows.Media.Brush StatusFooterTextBrush =>
+        _answered ? LightText : DarkText;
 
-    public System.Windows.Media.Brush MutedTextBrush =>
-        IsLightBackground ? DarkMuted : LightMuted;
+    public System.Windows.Media.Brush CardBorderBrush
+    {
+        get
+        {
+            if (_answered) return AnsweredFooter;
+            if (_waiting) return WaitingFooter;
+            return DefaultBorder;
+        }
+    }
+
+    public System.Windows.Media.Brush PrimaryTextBrush => DarkText;
+
+    public System.Windows.Media.Brush MutedTextBrush => DarkMuted;
 
     public System.Windows.Media.Brush PresenceTextBrush =>
-        _isOnline
-            ? (IsLightBackground ? OnlineOnLight : OnlineOnDark)
-            : (IsLightBackground ? OfflineOnLight : OfflineOnDark);
-
-    private bool IsLightBackground
-    {
-        get
-        {
-            if (CardBackground is not SolidColorBrush solid)
-                return false;
-            var c = solid.Color;
-            // luminância relativa — limiar 0.55 separa verde-flash claro dos cards escuros
-            return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 > 0.55;
-        }
-    }
+        _isOnline ? OnlineOnLight : OfflineOnLight;
 
     public bool IsOnline
     {
@@ -1127,7 +1172,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     }
 
     public Visibility VersionVisibility =>
-        string.IsNullOrWhiteSpace(_appVersion) ? Visibility.Collapsed : Visibility.Visible;
+        _showClientVersionOnGrid && !string.IsNullOrWhiteSpace(_appVersion)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     public string StatusLabel
     {
@@ -1268,10 +1315,12 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _isOnline = dto.IsOnline;
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
+        OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(SectorName));
         OnPropertyChanged(nameof(IsManager));
         OnPropertyChanged(nameof(ManagerBadgeVisibility));
         OnPropertyChanged(nameof(EquipmentLabel));
+        OnPropertyChanged(nameof(EquipmentVisibility));
         OnPropertyChanged(nameof(VersionLabel));
         OnPropertyChanged(nameof(VersionVisibility));
         NotifyCardChrome();
@@ -1288,9 +1337,16 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private void NotifyCardChrome()
     {
         OnPropertyChanged(nameof(CardBackground));
+        OnPropertyChanged(nameof(CardBodyBackground));
+        OnPropertyChanged(nameof(CardShellBackground));
+        OnPropertyChanged(nameof(BodyCornerRadius));
+        OnPropertyChanged(nameof(StatusFooterBrush));
+        OnPropertyChanged(nameof(StatusFooterTextBrush));
+        OnPropertyChanged(nameof(CardBorderBrush));
         OnPropertyChanged(nameof(PrimaryTextBrush));
         OnPropertyChanged(nameof(MutedTextBrush));
         OnPropertyChanged(nameof(PresenceTextBrush));
+        OnPropertyChanged(nameof(StatusVisibility));
     }
 
     private static string? NormalizeUpdateState(string? state)

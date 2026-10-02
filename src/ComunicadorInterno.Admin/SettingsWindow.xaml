@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Configurações"
-        Height="260" Width="380"
+        Height="340" Width="400"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="{StaticResource BgBrush}"
@@ -16,7 +16,15 @@
             <TextBlock Text="Status da conexão" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,4"/>
             <TextBlock x:Name="StatusText" Text="—" FontSize="16" Foreground="{StaticResource TextBrush}" Margin="0,0,0,20"/>
             <CheckBox x:Name="AutostartCheck" Content="Iniciar com o Windows"
-                      Foreground="{StaticResource TextBrush}" Checked="Autostart_Changed" Unchecked="Autostart_Changed"/>
+                      Foreground="{StaticResource TextBrush}" Margin="0,0,0,14"
+                      Checked="Autostart_Changed" Unchecked="Autostart_Changed"/>
+            <TextBlock Text="Grid de colaboradores" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,8"/>
+            <CheckBox x:Name="ShowEquipmentCheck" Content="Mostrar equipamento e IP"
+                      Foreground="{StaticResource TextBrush}" Margin="0,0,0,8"
+                      Checked="GridDisplay_Changed" Unchecked="GridDisplay_Changed"/>
+            <CheckBox x:Name="ShowVersionCheck" Content="Mostrar versão do client"
+                      Foreground="{StaticResource TextBrush}"
+                      Checked="GridDisplay_Changed" Unchecked="GridDisplay_Changed"/>
         </StackPanel>
     </DockPanel>
 </Window>

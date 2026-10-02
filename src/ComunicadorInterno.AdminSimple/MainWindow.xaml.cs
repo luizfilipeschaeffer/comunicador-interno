@@ -32,7 +32,11 @@ public partial class MainWindow : Window
 
         InitTray();
         SourceInitialized += (_, _) =>
-            NativeWindowChrome.TryEnableRoundedCorners(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        {
+            NativeWindowChrome.TryEnableRoundedCorners(
+                new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            FitToWorkArea();
+        };
         _discovery.ServersChanged += OnServersChanged;
         OnServersChanged(_discovery.CurrentServers);
 
@@ -480,13 +484,24 @@ public partial class MainWindow : Window
     public void BringToFront()
     {
         Show();
-        WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
         Activate();
         Topmost = true;
         Topmost = false;
     }
 
     private void RestoreFromTray() => BringToFront();
+
+    private void FitToWorkArea()
+    {
+        var wa = SystemParameters.WorkArea;
+        // ~96% da área útil — cabe a grade de cards sem maximizar “duro”
+        Width = Math.Max(MinWidth, wa.Width * 0.96);
+        Height = Math.Max(MinHeight, wa.Height * 0.96);
+        Left = wa.Left + (wa.Width - Width) / 2;
+        Top = wa.Top + (wa.Height - Height) / 2;
+    }
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {

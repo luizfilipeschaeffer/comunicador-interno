@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         _hub.CallDismissed += OnCallDismissed;
         _hub.ConnectionStateChanged += OnConnectionStateChanged;
         _hub.PersonRemoved += OnPersonRemoved;
+        _hub.PersonUpserted += OnPersonUpserted;
         _updater = new ClientSilentUpdater(_hub, () => _identity.PersonId);
         _hub.UpdateAvailable += _updater.OnUpdateAvailable;
         _updaterCts = new CancellationTokenSource();
@@ -149,6 +150,7 @@ public partial class MainWindow : Window
                     _identity.HostName = me.HostName ?? _identity.HostName;
                     _identity.PendingReassociate = false;
                     LocalStore.Save(AppName, _identity);
+                    ClearSeedIdentity();
                     await ReportPresenceUpdateStateAsync(ct);
                     GoBackground();
 
@@ -215,6 +217,35 @@ public partial class MainWindow : Window
                 _ = StartConnectLoopAsync();
             }
         });
+
+    private void OnPersonUpserted(PersonDto person) =>
+        Dispatcher.Invoke(() =>
+        {
+            if (_identity.PersonId is not int meId || person.Id != meId)
+                return;
+            if (string.Equals(_identity.FullName, person.FullName, StringComparison.Ordinal)
+                && string.Equals(_identity.SectorName, person.SectorName, StringComparison.Ordinal)
+                && _identity.IsManager == person.IsManager)
+                return;
+
+            _identity.FullName = person.FullName;
+            _identity.SectorName = person.SectorName;
+            _identity.IsManager = person.IsManager;
+            LocalStore.Save(AppName, _identity);
+            if (NameBox is not null && SetupPanel.Visibility == Visibility.Visible)
+                NameBox.Text = person.FullName;
+            ClearSeedIdentity();
+        });
+
+    private static void ClearSeedIdentity()
+    {
+        try
+        {
+            if (File.Exists(ClientServiceConstants.SeedIdentityPath))
+                File.Delete(ClientServiceConstants.SeedIdentityPath);
+        }
+        catch { /* best-effort */ }
+    }
 
     public void BringToFront()
     {

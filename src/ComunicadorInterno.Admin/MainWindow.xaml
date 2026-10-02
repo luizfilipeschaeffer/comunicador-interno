@@ -143,84 +143,108 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Width="260" MinHeight="130" Margin="0,0,12,12" Padding="16" CornerRadius="10"
-                                                    Background="{Binding CardBackground}"
-                                                    BorderBrush="{StaticResource BorderBrush}"
-                                                    BorderThickness="1"
+                                            <Border Width="260" MinHeight="150" Margin="0,0,12,12"
+                                                    CornerRadius="16"
+                                                    BorderBrush="{Binding CardBorderBrush}"
+                                                    BorderThickness="2"
+                                                    Background="{Binding CardShellBackground}"
                                                     Cursor="Hand"
                                                     MouseLeftButtonUp="PersonCard_Click"
                                                     Tag="{Binding}">
-                                                <StackPanel>
-                                                    <DockPanel Margin="0,0,0,10">
-                                                        <Ellipse Width="12" Height="12" VerticalAlignment="Center">
-                                                            <Ellipse.Style>
-                                                                <Style TargetType="Ellipse">
-                                                                    <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                                                            <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Ellipse.Style>
-                                                        </Ellipse>
-                                                        <Button DockPanel.Dock="Right"
-                                                                Content="×"
-                                                                ToolTip="Remover colaborador"
-                                                                Width="22" Height="22"
-                                                                FontSize="12" FontWeight="SemiBold"
-                                                                Padding="0"
-                                                                Margin="6,0,0,0"
-                                                                Cursor="Hand"
-                                                                Click="RemovePerson_Click"
-                                                                Tag="{Binding}"
-                                                                Background="Transparent"
-                                                                Foreground="{Binding PrimaryTextBrush}"
-                                                                BorderThickness="0"
-                                                                Opacity="0.75"/>
-                                                        <StackPanel VerticalAlignment="Center" Margin="8,0,0,0">
-                                                            <TextBlock Text="{Binding PresenceLabel}" FontSize="14"
-                                                                       Foreground="{Binding PresenceTextBrush}"/>
-                                                            <TextBlock Text="{Binding VersionLabel}" FontSize="11"
-                                                                       Foreground="{Binding MutedTextBrush}"
-                                                                       Opacity="0.9"
-                                                                       Visibility="{Binding VersionVisibility}"/>
-                                                        </StackPanel>
-                                                    </DockPanel>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
-                                                                   Foreground="#E6B422" Margin="0,4,6,0"
-                                                                   VerticalAlignment="Center"
-                                                                   Visibility="{Binding FavoriteGlyphVisibility}"/>
-                                                        <TextBlock Text="{Binding FullName}" FontSize="20" FontWeight="SemiBold"
-                                                                   Foreground="{Binding PrimaryTextBrush}" TextWrapping="Wrap"
-                                                                   Cursor="Hand">
-                                                            <TextBlock.ContextMenu>
-                                                                <ContextMenu DataContext="{Binding Path=PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                                                    <MenuItem Header="Editar nome"
-                                                                              Click="EditPersonName_Click"/>
-                                                                    <MenuItem Header="{Binding FavoriteMenuHeader}"
-                                                                              Click="ToggleFavorite_Click"/>
-                                                                </ContextMenu>
-                                                            </TextBlock.ContextMenu>
-                                                        </TextBlock>
-                                                        <Border Visibility="{Binding ManagerBadgeVisibility}"
-                                                                Background="#1A6B4A" CornerRadius="4"
-                                                                Padding="6,2" Margin="8,4,0,0"
-                                                                VerticalAlignment="Center">
-                                                            <TextBlock Text="Gestor" FontSize="11" FontWeight="SemiBold"
-                                                                       Foreground="#F2F5F9"/>
-                                                        </Border>
-                                                    </StackPanel>
-                                                    <TextBlock Text="{Binding EquipmentLabel}" FontSize="11"
-                                                               Foreground="{Binding MutedTextBrush}" Margin="0,2,0,0"
-                                                               Opacity="0.85"
-                                                               TextWrapping="Wrap"/>
-                                                    <TextBlock Text="{Binding StatusLabel}" FontSize="17" FontWeight="SemiBold"
-                                                               Foreground="{Binding PrimaryTextBrush}" Margin="0,10,0,0"
-                                                               TextWrapping="Wrap"
-                                                               Visibility="{Binding StatusVisibility}"/>
-                                                </StackPanel>
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Bottom"
+                                                            Background="{Binding StatusFooterBrush}"
+                                                            CornerRadius="0,0,14,14"
+                                                            Padding="12,14"
+                                                            MinHeight="48"
+                                                            Visibility="{Binding StatusVisibility}">
+                                                        <TextBlock Text="{Binding StatusLabel}"
+                                                                   FontSize="14" FontWeight="SemiBold"
+                                                                   Foreground="{Binding StatusFooterTextBrush}"
+                                                                   TextAlignment="Center"
+                                                                   TextWrapping="Wrap"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Border>
+
+                                                    <Border Background="{Binding CardBodyBackground}"
+                                                            CornerRadius="{Binding BodyCornerRadius}"
+                                                            Padding="14,12">
+                                                        <Grid MinHeight="100">
+                                                            <DockPanel VerticalAlignment="Top">
+                                                                <Button DockPanel.Dock="Right"
+                                                                        Content="×"
+                                                                        ToolTip="Remover colaborador"
+                                                                        Width="22" Height="22"
+                                                                        FontSize="12" FontWeight="SemiBold"
+                                                                        Padding="0"
+                                                                        Cursor="Hand"
+                                                                        Click="RemovePerson_Click"
+                                                                        Tag="{Binding}"
+                                                                        Background="Transparent"
+                                                                        Foreground="{Binding MutedTextBrush}"
+                                                                        BorderThickness="0"
+                                                                        Opacity="0.75"/>
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Ellipse Width="12" Height="12" VerticalAlignment="Top" Margin="0,3,8,0">
+                                                                        <Ellipse.Style>
+                                                                            <Style TargetType="Ellipse">
+                                                                                <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                                                                        <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Ellipse.Style>
+                                                                    </Ellipse>
+                                                                    <StackPanel>
+                                                                        <TextBlock Text="{Binding PresenceLabel}" FontSize="14"
+                                                                                   Foreground="{Binding PresenceTextBrush}"/>
+                                                                        <TextBlock Text="{Binding VersionLabel}" FontSize="11"
+                                                                                   Foreground="{Binding MutedTextBrush}"
+                                                                                   Opacity="0.9"
+                                                                                   Visibility="{Binding VersionVisibility}"/>
+                                                                    </StackPanel>
+                                                                </StackPanel>
+                                                            </DockPanel>
+
+                                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                                        Margin="0,28,0,8">
+                                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                                    <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
+                                                                               Foreground="#E6B422" Margin="0,0,6,0"
+                                                                               VerticalAlignment="Center"
+                                                                               Visibility="{Binding FavoriteGlyphVisibility}"/>
+                                                                    <TextBlock Text="{Binding DisplayName}" FontSize="20" FontWeight="Bold"
+                                                                               Foreground="{Binding PrimaryTextBrush}"
+                                                                               TextAlignment="Center" TextWrapping="Wrap"
+                                                                               Cursor="Hand">
+                                                                        <TextBlock.ContextMenu>
+                                                                            <ContextMenu DataContext="{Binding Path=PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                                                <MenuItem Header="Editar nome"
+                                                                                          Click="EditPersonName_Click"/>
+                                                                                <MenuItem Header="{Binding FavoriteMenuHeader}"
+                                                                                          Click="ToggleFavorite_Click"/>
+                                                                            </ContextMenu>
+                                                                        </TextBlock.ContextMenu>
+                                                                    </TextBlock>
+                                                                    <Border Visibility="{Binding ManagerBadgeVisibility}"
+                                                                            Background="#1A6B4A" CornerRadius="4"
+                                                                            Padding="6,2" Margin="8,0,0,0"
+                                                                            VerticalAlignment="Center">
+                                                                        <TextBlock Text="Gestor" FontSize="11" FontWeight="SemiBold"
+                                                                                   Foreground="#F2F5F9"/>
+                                                                    </Border>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding EquipmentLabel}" FontSize="11"
+                                                                           Foreground="{Binding MutedTextBrush}"
+                                                                           Margin="0,6,0,0" Opacity="0.85"
+                                                                           TextAlignment="Center" TextWrapping="Wrap"
+                                                                           Visibility="{Binding EquipmentVisibility}"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DockPanel>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
