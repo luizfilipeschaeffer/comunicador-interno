@@ -16,9 +16,23 @@ internal sealed class ClientWindowsService : ServiceBase
     public ClientWindowsService()
     {
         ServiceName = ClientServiceConstants.ServiceName;
+        // Aceita STOP no SCM, mas a DACL do serviço nega SERVICE_STOP a Admins/Users
+        // → services.msc / sc stop = Acesso negado. CLI usa OnCustomCommand.
         CanStop = true;
         CanShutdown = true;
         AutoLog = true;
+    }
+
+    protected override void OnCustomCommand(int command)
+    {
+        if (command != ClientServiceConstants.CliStopControlCode)
+            return;
+        // Sem token armado pela CLI (--key/--token) → ignora (sc control 200 não para)
+        if (!ClientServiceConstants.ConsumeCliStopAuth())
+            return;
+        RequestAdditionalTime(30_000);
+        ShutdownAgentAndWatchdog();
+        Stop();
     }
 
     protected override void OnStart(string[] args)

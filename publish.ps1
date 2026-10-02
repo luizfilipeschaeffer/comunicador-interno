@@ -1,4 +1,12 @@
 # Publica os apps Windows, versiona, copia para o share UNC e registra no servidor.
+# Por padrao so publica o que mudou desde a ultima publicacao (e working tree).
+# Use -All para forcar tudo, ou -Apps Admin,Client para escolher.
+param(
+    [switch]$All,
+    [ValidateSet('Admin', 'AdminSimple', 'Client', 'DiscoveryRelay')]
+    [string[]]$Apps
+)
+
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
@@ -6,30 +14,72 @@ Set-Location $root
 $ver = Get-Date -Format "yyyy.MM.dd.HHmm"
 $shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) { $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\') } else { "\\192.168.60.160\Instalacao\ComunicadorInterno" }
 $serverUrl = if ($env:COMUNICADOR_ADVERTISE_URL) { $env:COMUNICADOR_ADVERTISE_URL.TrimEnd('/') } else { "http://192.168.60.162:5050" }
-# Pasta unica por versao — evita Access Denied se Admin/Client estiverem abertos no .stage antigo
 $stageRoot = Join-Path $root "ComunicadorInterno\.stage\$ver"
-$stageAdmin = Join-Path $stageRoot "Admin"
-$stageAdminSimple = Join-Path $stageRoot "AdminSimple"
-$stageClient = Join-Path $stageRoot "Client"
+$statePath = Join-Path $root "ComunicadorInterno\.publish-state.json"
 
 Write-Host "Versao: $ver"
 Write-Host "Share:  $shareRoot"
 Write-Host "Server: $serverUrl"
 Write-Host "Stage:  $stageRoot"
 
-New-Item -ItemType Directory -Force -Path `
-    "ComunicadorInterno\Admin", `
-    "ComunicadorInterno\AdminSimple", `
-    "ComunicadorInterno\Client", `
-    "ComunicadorInterno\DiscoveryRelay", `
-    $stageAdmin, `
-    $stageAdminSimple, `
-    $stageClient | Out-Null
-
 function Assert-LastExitCode($step) {
     if ($LASTEXITCODE -ne 0) {
         throw "$step falhou (exit $LASTEXITCODE)."
     }
+}
+
+function Read-PublishState {
+    if (-not (Test-Path $statePath)) { return @{} }
+    try {
+        $raw = Get-Content $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $map = @{}
+        foreach ($p in $raw.PSObject.Properties) {
+            $map[$p.Name] = [string]$p.Value.commit
+        }
+        return $map
+    }
+    catch {
+        return @{}
+    }
+}
+
+function Save-PublishState($state) {
+    $dir = Split-Path $statePath -Parent
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $obj = [ordered]@{}
+    foreach ($key in ($state.Keys | Sort-Object)) {
+        $obj[$key] = @{
+            commit = $state[$key]
+            publishedAt = (Get-Date).ToString("o")
+        }
+    }
+    ($obj | ConvertTo-Json -Depth 4) | Set-Content -Path $statePath -Encoding UTF8
+}
+
+function Get-HeadCommit {
+    $c = git rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($c)) { return $null }
+    return $c.Trim()
+}
+
+function Test-PathsChanged($watchPaths, $sinceCommit) {
+    foreach ($p in $watchPaths) {
+        if (-not (Test-Path $p)) { continue }
+
+        # Working tree (staged + unstaged) e untracked
+        $dirty = git status --porcelain -- $p 2>$null
+        if ($LASTEXITCODE -eq 0 -and $dirty) { return $true }
+
+        if ($sinceCommit) {
+            $diff = git diff --name-only "$sinceCommit" HEAD -- $p 2>$null
+            if ($LASTEXITCODE -eq 0 -and $diff) { return $true }
+        }
+        else {
+            # Sem stamp: trata como mudado (primeira publicacao / estado perdido)
+            return $true
+        }
+    }
+    return $false
 }
 
 function Publish-SingleExe($project, $outDir, $version) {
@@ -99,55 +149,140 @@ function Register-Release($app, $version, $packagePath, $sha256) {
     }
     catch {
         Write-Warning "Nao foi possivel registrar release no servidor ($serverUrl): $($_.Exception.Message)"
-        Write-Warning "Suba/redeploy o Server no Portainer e rode de novo: .\publish.ps1  (ou so o PUT manual)."
+        Write-Warning "Suba/redeploy o Server no Portainer e rode de novo: .\publish.ps1"
     }
 }
 
-Publish-SingleExe "src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj" $stageAdmin $ver
-Publish-SingleExe "src/ComunicadorInterno.AdminSimple/ComunicadorInterno.AdminSimple.csproj" $stageAdminSimple $ver
-Publish-SingleExe "src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj" $stageClient $ver
+$catalog = @(
+    @{
+        Key = 'Admin'
+        ReleaseApp = 'admin'
+        Exe = 'ComunicadorInterno.Admin.exe'
+        Project = 'src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj'
+        LocalDir = 'ComunicadorInterno\Admin'
+        ShareName = 'Admin'
+        Watch = @('src/ComunicadorInterno.Admin', 'src/ComunicadorInterno.Shared')
+    },
+    @{
+        Key = 'AdminSimple'
+        ReleaseApp = 'admin-simple'
+        Exe = 'ComunicadorInterno.AdminSimple.exe'
+        Project = 'src/ComunicadorInterno.AdminSimple/ComunicadorInterno.AdminSimple.csproj'
+        LocalDir = 'ComunicadorInterno\AdminSimple'
+        ShareName = 'AdminSimple'
+        Watch = @('src/ComunicadorInterno.AdminSimple', 'src/ComunicadorInterno.Shared')
+    },
+    @{
+        Key = 'Client'
+        ReleaseApp = 'client'
+        Exe = 'ComunicadorInterno.Client.exe'
+        Project = 'src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj'
+        LocalDir = 'ComunicadorInterno\Client'
+        ShareName = 'Client'
+        Watch = @('src/ComunicadorInterno.Client', 'src/ComunicadorInterno.Shared')
+    },
+    @{
+        Key = 'DiscoveryRelay'
+        ReleaseApp = $null
+        Exe = $null
+        Project = 'tools/DiscoveryRelay/DiscoveryRelay.csproj'
+        LocalDir = 'ComunicadorInterno\DiscoveryRelay'
+        ShareName = $null
+        Watch = @('tools/DiscoveryRelay', 'src/ComunicadorInterno.Shared')
+        IsFramework = $true
+    }
+)
 
-dotnet publish tools/DiscoveryRelay/DiscoveryRelay.csproj -c Release -o "$root\ComunicadorInterno\DiscoveryRelay"
-Assert-LastExitCode "dotnet publish DiscoveryRelay"
+$state = Read-PublishState
+$head = Get-HeadCommit
+$selected = New-Object System.Collections.Generic.List[object]
 
-Copy-LocalBestEffort (Join-Path $stageAdmin "ComunicadorInterno.Admin.exe") "$root\ComunicadorInterno\Admin"
-Copy-LocalBestEffort (Join-Path $stageAdminSimple "ComunicadorInterno.AdminSimple.exe") "$root\ComunicadorInterno\AdminSimple"
-Copy-LocalBestEffort (Join-Path $stageClient "ComunicadorInterno.Client.exe") "$root\ComunicadorInterno\Client"
-
-$adminPub = Publish-ToShare "Admin" "ComunicadorInterno.Admin.exe" $stageAdmin $ver
-$adminSimplePub = Publish-ToShare "AdminSimple" "ComunicadorInterno.AdminSimple.exe" $stageAdminSimple $ver
-$clientPub = Publish-ToShare "Client" "ComunicadorInterno.Client.exe" $stageClient $ver
-$adminPath = $adminPub.Path
-$adminSimplePath = $adminSimplePub.Path
-$clientPath = $clientPub.Path
-
-$installSrc = Join-Path $root "install.ps1"
-$installCmdSrc = Join-Path $root "install.cmd"
-$installDest = Join-Path $shareRoot "install.ps1"
-$installCmdDest = Join-Path $shareRoot "install.cmd"
-if (-not (Test-Path $installSrc)) {
-    throw "install.ps1 nao encontrado: $installSrc"
+if ($Apps -and $Apps.Count -gt 0) {
+    foreach ($name in $Apps) {
+        $item = $catalog | Where-Object { $_.Key -eq $name } | Select-Object -First 1
+        if (-not $item) { throw "App desconhecido: $name" }
+        $selected.Add($item)
+    }
 }
-if (-not (Test-Path $installCmdSrc)) {
-    throw "install.cmd nao encontrado: $installCmdSrc"
+elseif ($All) {
+    foreach ($item in $catalog) { $selected.Add($item) }
 }
-Copy-Item -Path $installSrc -Destination $installDest -Force
-Copy-Item -Path $installCmdSrc -Destination $installCmdDest -Force
-
-$howToSrc = Join-Path $root "COMO-INSTALAR.txt"
-$howToDest = Join-Path $shareRoot "COMO-INSTALAR.txt"
-if (Test-Path $howToSrc) {
-    Copy-Item -Path $howToSrc -Destination $howToDest -Force
-    Write-Host "Install: $howToDest"
+else {
+    foreach ($item in $catalog) {
+        $since = $state[$item.Key]
+        if (Test-PathsChanged $item.Watch $since) {
+            $selected.Add($item)
+            Write-Host "Mudancas detectadas: $($item.Key)"
+        }
+        else {
+            Write-Host "Sem mudancas: $($item.Key) (skip)"
+        }
+    }
 }
-Write-Host "Install: $installDest"
-Write-Host "Install: $installCmdDest"
 
-Register-Release "admin" $ver $adminPath $adminPub.Sha256
-Register-Release "admin-simple" $ver $adminSimplePath $adminSimplePub.Sha256
-Register-Release "client" $ver $clientPath $clientPub.Sha256
+if ($selected.Count -eq 0) {
+    Write-Host ""
+    Write-Host "Nada a publicar. Use -All para forcar, ou -Apps Admin,Client."
+    exit 0
+}
 
-# Limpa stages antigos (best-effort; pastas em uso ficam)
+Write-Host ""
+Write-Host ("Publicando: " + (($selected | ForEach-Object { $_.Key }) -join ', '))
+
+New-Item -ItemType Directory -Force -Path "ComunicadorInterno\Admin", "ComunicadorInterno\AdminSimple", "ComunicadorInterno\Client", "ComunicadorInterno\DiscoveryRelay" | Out-Null
+
+$publishedPaths = @()
+
+foreach ($item in $selected) {
+    if ($item.IsFramework) {
+        Write-Host ""
+        Write-Host ">>> $($item.Key)"
+        $outDir = Join-Path $root $item.LocalDir
+        New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+        dotnet publish $item.Project -c Release -o $outDir
+        Assert-LastExitCode "dotnet publish $($item.Key)"
+        $publishedPaths += $outDir
+        if ($head) { $state[$item.Key] = $head }
+        continue
+    }
+
+    Write-Host ""
+    Write-Host ">>> $($item.Key)"
+    $stageDir = Join-Path $stageRoot $item.Key
+    Publish-SingleExe $item.Project $stageDir $ver
+
+    $srcExe = Join-Path $stageDir $item.Exe
+    Copy-LocalBestEffort $srcExe (Join-Path $root $item.LocalDir)
+
+    $pub = Publish-ToShare $item.ShareName $item.Exe $stageDir $ver
+    Register-Release $item.ReleaseApp $ver $pub.Path $pub.Sha256
+    $publishedPaths += $pub.Path
+    if ($head) { $state[$item.Key] = $head }
+}
+
+# install.* sempre atualiza (barato) se algum app Windows foi publicado
+$anyWindowsApp = ($selected | Where-Object { -not $_.IsFramework }).Count -gt 0
+if ($anyWindowsApp) {
+    $installSrc = Join-Path $root "install.ps1"
+    $installCmdSrc = Join-Path $root "install.cmd"
+    if (-not (Test-Path $installSrc)) { throw "install.ps1 nao encontrado: $installSrc" }
+    if (-not (Test-Path $installCmdSrc)) { throw "install.cmd nao encontrado: $installCmdSrc" }
+    Copy-Item -Path $installSrc -Destination (Join-Path $shareRoot "install.ps1") -Force
+    Copy-Item -Path $installCmdSrc -Destination (Join-Path $shareRoot "install.cmd") -Force
+    Write-Host "Install: $(Join-Path $shareRoot 'install.ps1')"
+    Write-Host "Install: $(Join-Path $shareRoot 'install.cmd')"
+
+    $howToSrc = Join-Path $root "COMO-INSTALAR.txt"
+    if (Test-Path $howToSrc) {
+        $howToDest = Join-Path $shareRoot "COMO-INSTALAR.txt"
+        Copy-Item -Path $howToSrc -Destination $howToDest -Force
+        Write-Host "Install: $howToDest"
+    }
+}
+
+Save-PublishState $state
+
+# Limpa stages antigos (best-effort)
 Get-ChildItem (Join-Path $root "ComunicadorInterno\.stage") -Directory -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -ne $ver } |
     ForEach-Object {
@@ -157,14 +292,10 @@ Get-ChildItem (Join-Path $root "ComunicadorInterno\.stage") -Directory -ErrorAct
 
 Write-Host ""
 Write-Host "Prontos (versao $ver):"
-Write-Host "  stage:  $stageAdmin\ComunicadorInterno.Admin.exe"
-Write-Host "  stage:  $stageAdminSimple\ComunicadorInterno.AdminSimple.exe"
-Write-Host "  stage:  $stageClient\ComunicadorInterno.Client.exe"
-Write-Host "  Share:  $adminPath"
-Write-Host "  Share:  $adminSimplePath"
-Write-Host "  Share:  $clientPath"
-Write-Host "  Share:  $installDest"
-Write-Host "  Share:  $installCmdDest"
+foreach ($p in $publishedPaths) {
+    Write-Host "  $p"
+}
 Write-Host ""
 Write-Host "Producao (Portainer/Linux): docker compose up -d / GitOps"
 Write-Host "Dev Windows Desktop:       .\start-server.ps1"
+Write-Host "Forcar tudo:               .\publish.ps1 -All"

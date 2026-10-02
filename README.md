@@ -74,23 +74,27 @@ ComunicadorInterno/
 
 O Cliente **não** é app de bandeja. Instale como serviço (Administrador + **segredo do dia**). O serviço sobe um agente oculto na sessão do usuário e **relança** se alguém matar o processo.
 
-**Segredo do dia** = `dia × mês × ano` (data local). Ex.: 30/09/2026 → `30 × 9 × 2026 = 547020`.
+**Segredo do dia** (install/start/status/repair) = `dia × mês × ano` (data local).  
+Ex.: 30/09/2026 → `30 × 9 × 2026 = 547020`.
+
+**Token de stop/uninstall** = `dia × mês × ano × 22`.  
+Ex.: 30/09/2026 → `547020 × 22 = 12034440`.
 
 ```powershell
 # Instalar (nome + setor obrigatórios → zero interação depois)
 .\ComunicadorInterno.Client.exe --install --key 547020 --name "Fulano da Silva" --sector Suporte
 
-# Operação (sempre com o segredo do dia atual)
+# Operação
 .\ComunicadorInterno.Client.exe --status --key 547020
-.\ComunicadorInterno.Client.exe --stop --key 547020
 .\ComunicadorInterno.Client.exe --start --key 547020
-.\ComunicadorInterno.Client.exe --uninstall --key 547020
+.\ComunicadorInterno.Client.exe --stop --token 12034440
+.\ComunicadorInterno.Client.exe --uninstall --token 12034440
 ```
 
 - Arquivos em `C:\ProgramData\ComunicadorInterno\Client\`
 - Serviço `ComunicadorInternoClient` (start automático no boot) + tarefa de logon (qualquer usuário)
 - Após instalar com `--name`/`--sector`, **não pede nada ao usuário**: conecta sozinho e recebe avisos
-- Parar/remover: **somente** CLI com `--key` do dia (Administrador)
+- Parar/remover: **somente** CLI com token `dia × mês × ano × 22` (Administrador)
 
 ### Admin — primeira execução
 

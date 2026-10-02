@@ -10,6 +10,15 @@ internal static class ClientServiceConstants
     public const string ServiceName = "ComunicadorInternoClient";
     public const string ServiceDisplayName = "Comunicador Interno Cliente";
     public const string ServiceDescription = "Agente de recebimento do Comunicador Interno";
+    /// <summary>Controle custom (128–255) — único jeito de parar via CLI; services.msc fica sem STOP.</summary>
+    public const int CliStopControlCode = 200;
+    /// <summary>
+    /// SYSTEM: controle total (inclui STOP).
+    /// Administrators: query/start/custom/delete — sem SERVICE_STOP (WP) → services.msc = Acesso negado.
+    /// Interactive: só consulta.
+    /// </summary>
+    public const string ServiceSddl =
+        "D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCLCSWRPLORCCRSD;;;BA)(A;;LCRPLORC;;;IU)";
     public const string LegacyTaskName = "ComunicadorInternoClient";
     public const string StopEventName = @"Global\ComunicadorInterno.Client.Stop";
     public const string RegistryPath = @"SOFTWARE\ComunicadorInterno\Client";
@@ -34,7 +43,11 @@ internal static class ClientServiceConstants
     public static string PendingUpdatePath =>
         Path.Combine(IncomingDir, "pending.json");
 
-    /// <summary>Segredo do dia: dia × mês × ano (data local).</summary>
+    /// <summary>Arquivo one-shot armado pela CLI com --key/--token antes do controle custom de stop.</summary>
+    public static string CliStopAuthPath =>
+        Path.Combine(InstallDir, "cli-stop.auth");
+
+    /// <summary>Segredo do dia (install/start/status/repair): dia × mês × ano.</summary>
     public static int TodaySecret
     {
         get
@@ -44,14 +57,59 @@ internal static class ClientServiceConstants
         }
     }
 
-    public static bool ValidateKey(string? key)
+    /// <summary>Token de stop/uninstall: dia × mês × ano × 22.</summary>
+    public static int TodayServiceControlSecret => TodaySecret * 22;
+
+    public static bool ValidateKey(string? key) => MatchesSecret(key, TodaySecret);
+
+    public static bool ValidateServiceControlKey(string? key) =>
+        MatchesSecret(key, TodayServiceControlSecret);
+
+    private static bool MatchesSecret(string? key, int expected)
     {
         if (string.IsNullOrWhiteSpace(key))
             return false;
-        var trimmed = key.Trim();
-        if (!int.TryParse(trimmed, out var value))
+        if (!int.TryParse(key.Trim(), out var value))
             return false;
-        return value == TodaySecret;
+        return value == expected;
+    }
+
+    /// <summary>Arma o stop autorizado (só a CLI chama depois de validar o token de controle).</summary>
+    public static void ArmCliStop()
+    {
+        EnsureInstallDirAcl();
+        var payload = $"{TodayServiceControlSecret}|{DateTime.UtcNow.Ticks}|{Guid.NewGuid():N}";
+        File.WriteAllText(CliStopAuthPath, payload);
+    }
+
+    /// <summary>Consome o auth one-shot. false = ignore o controle de stop.</summary>
+    public static bool ConsumeCliStopAuth()
+    {
+        try
+        {
+            if (!File.Exists(CliStopAuthPath))
+                return false;
+            var text = File.ReadAllText(CliStopAuthPath).Trim();
+            try { File.Delete(CliStopAuthPath); } catch { /* best-effort */ }
+
+            var parts = text.Split('|');
+            if (parts.Length < 1
+                || !int.TryParse(parts[0], out var secret)
+                || secret != TodayServiceControlSecret)
+                return false;
+            if (parts.Length >= 2 && long.TryParse(parts[1], out var ticks))
+            {
+                var age = DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc);
+                if (age < TimeSpan.Zero || age > TimeSpan.FromMinutes(2))
+                    return false;
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static void EnsureInstallDirAcl()

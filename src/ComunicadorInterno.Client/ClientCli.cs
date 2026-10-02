@@ -24,7 +24,7 @@ internal static class ClientCli
 
         EnsureConsole();
         mode = mode.TrimStart('-');
-        var key = GetArg(args, "--key") ?? GetArg(args, "-k");
+        var key = GetArg(args, "--key") ?? GetArg(args, "-k") ?? GetArg(args, "--token") ?? GetArg(args, "-t");
         var name = GetArg(args, "--name");
         var sector = GetArg(args, "--sector");
         var gestor = ParseBoolArg(GetArg(args, "--gestor"));
@@ -196,6 +196,7 @@ internal static class ClientCli
     /// <summary>Para serviço + agente para liberar o .exe em ProgramData.</summary>
     private static void StopInstalledInstance()
     {
+        try { ClientServiceConstants.ArmCliStop(); } catch { /* ignore */ }
         try { SignalStopEvent(); } catch { /* ignore */ }
         try { StopService(); } catch { /* serviço pode não existir ainda */ }
         SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
@@ -206,7 +207,8 @@ internal static class ClientCli
     private static int Uninstall(string? key)
     {
         RequireAdmin();
-        RequireKey(key);
+        RequireServiceControlKey(key);
+        ClientServiceConstants.ArmCliStop();
         StopService();
         DeleteService();
         AutostartHelper.SetEnabled(ClientServiceConstants.LegacyTaskName,
@@ -231,7 +233,8 @@ internal static class ClientCli
     private static int Stop(string? key)
     {
         RequireAdmin();
-        RequireKey(key);
+        RequireServiceControlKey(key);
+        ClientServiceConstants.ArmCliStop();
         StopService();
         Ok("Agente cliente parado",
             "Serviço " + ClientServiceConstants.ServiceName + " está parado.",
@@ -323,8 +326,21 @@ internal static class ClientCli
 
     private static void RequireKey(string? key)
     {
+        if (string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException(
+                "Informe o token: --token (ou --key) com o segredo do dia (dia × mês × ano).");
         if (!ClientServiceConstants.ValidateKey(key))
             throw new InvalidOperationException("Token inválido.");
+    }
+
+    private static void RequireServiceControlKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException(
+                "Informe o token: --token (ou --key) com dia × mês × ano × 22.");
+        if (!ClientServiceConstants.ValidateServiceControlKey(key))
+            throw new InvalidOperationException(
+                "Token inválido para stop/uninstall (use dia × mês × ano × 22).");
     }
 
     private static void RequireAdmin()
@@ -350,6 +366,7 @@ internal static class ClientCli
             Run("sc.exe", $"config \"{ClientServiceConstants.ServiceName}\" binPath= {binPathArg}");
             Run("sc.exe", $"config \"{ClientServiceConstants.ServiceName}\" start= auto");
             Run("sc.exe", $"description \"{ClientServiceConstants.ServiceName}\" \"{ClientServiceConstants.ServiceDescription}\"");
+            ApplyServiceSecurity();
             return;
         }
         catch
@@ -363,6 +380,16 @@ internal static class ClientCli
             throw new InvalidOperationException("Falha ao criar o serviço Windows (sc create).");
         Run("sc.exe", $"description \"{ClientServiceConstants.ServiceName}\" \"{ClientServiceConstants.ServiceDescription}\"");
         Run("sc.exe", $"failure \"{ClientServiceConstants.ServiceName}\" reset= 60 actions= restart/5000");
+        ApplyServiceSecurity();
+    }
+
+    /// <summary>Remove SERVICE_STOP de Administrators/Users — parar só via CLI (controle custom).</summary>
+    private static void ApplyServiceSecurity()
+    {
+        var code = Run("sc.exe",
+            $"sdset \"{ClientServiceConstants.ServiceName}\" \"{ClientServiceConstants.ServiceSddl}\"");
+        if (code != 0)
+            throw new InvalidOperationException("Falha ao aplicar ACL do serviço (sc sdset).");
     }
 
     private static void StartService()
@@ -380,10 +407,28 @@ internal static class ClientCli
         {
             SignalStopEvent();
             using var sc = new ServiceController(ClientServiceConstants.ServiceName);
+            sc.Refresh();
             if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending)
+            {
+                if (sc.Status == ServiceControllerStatus.StopPending)
+                    sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
                 return;
-            sc.Stop();
-            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+            }
+
+            // Não usa sc.Stop() — DACL nega SERVICE_STOP (services.msc = Acesso negado).
+            sc.ExecuteCommand(ClientServiceConstants.CliStopControlCode);
+            var deadline = DateTime.UtcNow.AddSeconds(45);
+            while (DateTime.UtcNow < deadline)
+            {
+                sc.Refresh();
+                if (sc.Status == ServiceControllerStatus.Stopped)
+                    return;
+                Thread.Sleep(250);
+            }
+
+            sc.Refresh();
+            if (sc.Status != ServiceControllerStatus.Stopped)
+                throw new InvalidOperationException("Timeout ao parar o serviço via CLI.");
         }
         catch (InvalidOperationException)
         {
