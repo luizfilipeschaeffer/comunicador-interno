@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private ClientSilentUpdater? _updater;
     private bool _serviceStopRequested;
     private CancellationTokenSource? _connectCts;
+    private CancellationTokenSource? _updaterCts;
     private int _connectLoopRunning;
     private bool _announcedOnline;
     private bool _announcedSearch;
@@ -46,6 +47,8 @@ public partial class MainWindow : Window
         _hub.PersonRemoved += OnPersonRemoved;
         _updater = new ClientSilentUpdater(_hub, () => _identity.PersonId);
         _hub.UpdateAvailable += _updater.OnUpdateAvailable;
+        _updaterCts = new CancellationTokenSource();
+        _updater.StartDailySchedule(_updaterCts.Token);
 
         Loaded += async (_, _) => await BootstrapAsync();
     }
@@ -325,6 +328,7 @@ public partial class MainWindow : Window
 
     protected override async void OnClosed(EventArgs e)
     {
+        _updaterCts?.Cancel();
         _connectCts?.Cancel();
         _discovery.Dispose();
         await _hub.DisposeAsync();

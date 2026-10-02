@@ -169,8 +169,27 @@ public class CallsHub(
         var people = await SnapshotAsync();
         await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
 
-        if (person.Sector is not null && !person.Sector.IsAdmin)
-            await MaybeOfferClientUpdateAsync(appVersion);
+        // Update automático do client NÃO roda no Join — só às 12:30 no agente
+        // ou via PushClientUpdate (manual no Admin).
+    }
+
+    /// <summary>Admin força update nos clients conectados (fora da janela 12:30).</summary>
+    public async Task PushClientUpdate(int byAdminPersonId)
+    {
+        var admin = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Administrador não encontrado.");
+
+        if (!admin.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode forçar update dos clients.");
+
+        var release = await db.AppReleases.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.App == "client");
+        if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
+            throw new HubException("Nenhum release de client registrado no servidor.");
+
+        await Clients.Others.SendAsync(HubEvents.UpdateAvailable,
+            new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256));
     }
 
     private static void ApplyHardware(Person person, string machineId, string mac, string? ip, string? hostName)
@@ -564,31 +583,6 @@ public class CallsHub(
         if (personId is int id && !presence.IsOnline(id))
             await Clients.Others.SendAsync(HubEvents.PresenceChanged, id, false);
         await base.OnDisconnectedAsync(exception);
-    }
-
-    private async Task MaybeOfferClientUpdateAsync(string? appVersion)
-    {
-        var release = await db.AppReleases.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.App == "client");
-        if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
-            return;
-
-        // Builds antigas aplicam update com File.Copy no .exe do serviço → ficam
-        // presas em "Atualizando…". Só oferece update silencioso a quem já tem apply por rename.
-        // Bootstrap old→new: deploy-client-fleet.ps1 (com credencial admin local).
-        if (!CanSilentClientUpdate(appVersion))
-            return;
-
-        await Clients.Caller.SendAsync(HubEvents.UpdateAvailable,
-            new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256));
-    }
-
-    /// <summary>Versões &gt;= 2026.10.02 incluem apply por rename + auto-cura de pending.</summary>
-    private static bool CanSilentClientUpdate(string? appVersion)
-    {
-        if (string.IsNullOrWhiteSpace(appVersion))
-            return false;
-        return string.CompareOrdinal(appVersion.Trim(), "2026.10.02.0000") >= 0;
     }
 
     private async Task<List<PersonDto>> SnapshotAsync()

@@ -3,9 +3,14 @@ using ComunicadorInterno.Shared;
 
 namespace ComunicadorInterno.Client;
 
-/// <summary>Baixa o .exe do share UNC (app continua rodando) e pede ao serviço para aplicar.</summary>
+/// <summary>
+/// Update do Client: automático só 1×/dia às 12:30 (hora local).
+/// Fora disso, só via push manual do Admin (SignalR UpdateAvailable).
+/// </summary>
 internal sealed class ClientSilentUpdater
 {
+    private static readonly TimeSpan DailyAt = new(12, 30, 0);
+
     private readonly HubClient _hub;
     private readonly Func<int?> _personId;
     private int _busy;
@@ -17,21 +22,69 @@ internal sealed class ClientSilentUpdater
         _personId = personId;
     }
 
+    /// <summary>Push manual do Admin (ou legado).</summary>
     public void OnUpdateAvailable(UpdateAvailableDto update)
     {
         if (!string.Equals(update.App, "client", StringComparison.OrdinalIgnoreCase))
             return;
-        _ = Task.Run(() => RunAsync(update));
+        _ = Task.Run(() => RunAsync(update, isDaily: false));
     }
 
-    private async Task RunAsync(UpdateAvailableDto update)
+    public void StartDailySchedule(CancellationToken ct) =>
+        _ = Task.Run(() => DailyLoopAsync(ct), ct);
+
+    private async Task DailyLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(DelayUntilNextDailyWindow(), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (AlreadyRanToday())
+                continue;
+
+            try
+            {
+                var release = await _hub.GetReleaseAsync("client", ct);
+                if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
+                {
+                    MarkRanToday(); // não martelar o share o dia inteiro
+                    continue;
+                }
+
+                await RunAsync(
+                    new UpdateAvailableDto(
+                        "client", release.Version, release.PackagePath, release.PackageSha256),
+                    isDaily: true);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch
+            {
+                MarkRanToday();
+            }
+        }
+    }
+
+    private async Task RunAsync(UpdateAvailableDto update, bool isDaily)
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1)
             return;
 
         try
         {
-            if (DateTime.UtcNow < _nextRetryUtc)
+            if (!isDaily && DateTime.UtcNow < _nextRetryUtc)
+                return;
+
+            if (isDaily && AlreadyRanToday())
                 return;
 
             var current = Environment.ProcessPath;
@@ -40,9 +93,12 @@ internal sealed class ClientSilentUpdater
 
             if (!FileSha256.NeedsUpdate(
                     update.PackageSha256, update.Version, current, AppVersion.Current))
+            {
+                if (isDaily) MarkRanToday();
                 return;
+            }
 
-            // Aguarda overlay de chamada fechar (até ~10 min) — app segue online nesse período
+            // Aguarda overlay de chamada fechar (até ~10 min)
             var waitUntil = DateTime.UtcNow.AddMinutes(10);
             while (CallAlertPresenter.HasOpenAlerts && DateTime.UtcNow < waitUntil)
                 await Task.Delay(1000);
@@ -52,12 +108,10 @@ internal sealed class ClientSilentUpdater
             if (!File.Exists(source))
                 throw new FileNotFoundException("Pacote de update não encontrado no share.", source);
 
-            // Copia para pasta incoming com o agente ainda aberto (não sobrescreve o .exe em uso)
             await CopyFileAsync(source, ClientServiceConstants.IncomingExePath);
             ClientUpdateApplier.WritePending(update.Version);
+            if (isDaily) MarkRanToday();
 
-            // Só marca "updating" quando o pacote está pronto e vamos sair —
-            // evita Admin preso em "Atualizando…" se a cópia/espera falhar.
             var personId = _personId();
             if (personId is int id)
             {
@@ -65,10 +119,8 @@ internal sealed class ClientSilentUpdater
                 catch { /* ignore */ }
             }
 
-            // Acorda a tarefa SYSTEM para aplicar via rename enquanto/após sairmos
             ClientApplyTask.RunNow();
 
-            // Encerra para o serviço/tarefa trocar o .exe e relançar
             System.Windows.Application.Current?.Dispatcher.Invoke(() =>
             {
                 try { System.Windows.Application.Current.Shutdown(); }
@@ -77,7 +129,11 @@ internal sealed class ClientSilentUpdater
         }
         catch
         {
-            _nextRetryUtc = DateTime.UtcNow.AddMinutes(5);
+            if (isDaily)
+                MarkRanToday(); // próxima tentativa só amanhã 12:30
+            else
+                _nextRetryUtc = DateTime.UtcNow.AddMinutes(15);
+
             var personId = _personId();
             if (personId is int id)
             {
@@ -88,6 +144,48 @@ internal sealed class ClientSilentUpdater
         finally
         {
             Interlocked.Exchange(ref _busy, 0);
+        }
+    }
+
+    private static TimeSpan DelayUntilNextDailyWindow()
+    {
+        var now = DateTime.Now;
+        // Já estamos no minuto 12:30 → dispara em seguida (uma vez)
+        if (now.TimeOfDay.Hours == DailyAt.Hours && now.TimeOfDay.Minutes == DailyAt.Minutes)
+            return TimeSpan.FromSeconds(2);
+
+        var next = now.Date + DailyAt;
+        if (now.TimeOfDay >= DailyAt)
+            next = next.AddDays(1);
+        return next - now;
+    }
+
+    private static string DailyStampPath =>
+        Path.Combine(ClientServiceConstants.IncomingDir, "last-daily-update.txt");
+
+    private static bool AlreadyRanToday()
+    {
+        try
+        {
+            if (!File.Exists(DailyStampPath)) return false;
+            return File.ReadAllText(DailyStampPath).Trim() == DateTime.Now.ToString("yyyy-MM-dd");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void MarkRanToday()
+    {
+        try
+        {
+            ClientServiceConstants.EnsureIncomingDirAcl();
+            File.WriteAllText(DailyStampPath, DateTime.Now.ToString("yyyy-MM-dd"));
+        }
+        catch
+        {
+            // best-effort
         }
     }
 

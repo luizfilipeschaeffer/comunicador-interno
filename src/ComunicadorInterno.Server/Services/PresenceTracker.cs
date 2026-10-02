@@ -10,8 +10,8 @@ public sealed class PresenceTracker
     private readonly ConcurrentDictionary<int, string> _appVersions = new();
     private readonly ConcurrentDictionary<int, (string State, DateTimeOffset Since)> _updateStates = new();
 
-    // ponytail: se o agente morrer no meio do update, o estado "updating" ficava eterno no Admin
-    private static readonly TimeSpan UpdatingExpire = TimeSpan.FromMinutes(12);
+    // Se "updating" ficou órfão (agente morreu), some rápido do Admin — evita oscilar com Online
+    private static readonly TimeSpan UpdatingExpire = TimeSpan.FromMinutes(2);
 
     public void SetOnline(int personId, string connectionId)
     {
@@ -24,6 +24,9 @@ public sealed class PresenceTracker
                 lock (set) set.Add(connectionId);
                 return set;
             });
+        // Voltou online: limpa "updating" órfão (client reporta ok em seguida; evita flash no Admin)
+        if (_updateStates.TryGetValue(personId, out var entry) && entry.State == "updating")
+            _updateStates.TryRemove(personId, out _);
     }
 
     public int? SetOffline(string connectionId)
