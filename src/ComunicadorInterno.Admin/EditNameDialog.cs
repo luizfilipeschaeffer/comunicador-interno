@@ -15,12 +15,13 @@ public partial class EditNameDialog : Window
     {
         Title = "Editar nome";
         Width = 420;
-        Height = 170;
+        SizeToContent = SizeToContent.Height;
+        MinHeight = 200;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Background = (System.Windows.Media.Brush)FindResource("BgBrush");
 
-        var root = new StackPanel { Margin = new Thickness(20) };
+        var root = new StackPanel { Margin = new Thickness(20, 20, 20, 20) };
         root.Children.Add(new TextBlock
         {
             Text = "Nome do colaborador",
@@ -35,20 +36,21 @@ public partial class EditNameDialog : Window
             Height = 36,
             FontSize = 16,
             Padding = new Thickness(8, 6, 8, 6),
-            Margin = new Thickness(0, 0, 0, 16)
+            Margin = new Thickness(0, 0, 0, 20)
         };
         root.Children.Add(box);
 
         var buttons = new StackPanel
         {
             Orientation = WpfOrientation.Horizontal,
-            HorizontalAlignment = WpfHorizontalAlignment.Right
+            HorizontalAlignment = WpfHorizontalAlignment.Right,
+            Margin = new Thickness(0, 0, 0, 4)
         };
         var cancel = new WpfButton
         {
             Content = "Cancelar",
             Width = 100,
-            Height = 34,
+            Height = 36,
             Margin = new Thickness(0, 0, 8, 0),
             IsCancel = true
         };
@@ -57,7 +59,7 @@ public partial class EditNameDialog : Window
         {
             Content = "Salvar",
             Width = 100,
-            Height = 34,
+            Height = 36,
             IsDefault = true,
             Background = (System.Windows.Media.Brush)FindResource("AccentBrush"),
             Foreground = System.Windows.Media.Brushes.White,

@@ -160,6 +160,30 @@
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     CornerRadius="12" Padding="14">
                 <DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="True">
+                        <Button x:Name="VersionUpdateButton"
+                                DockPanel.Dock="Right"
+                                Width="28" Height="28"
+                                Margin="8,0,0,0"
+                                ToolTip="Nova versão disponível — clique para atualizar"
+                                Click="VersionUpdate_Click"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Visibility="Collapsed"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="↻" FontSize="16" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AccentBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Button>
+                        <TextBlock x:Name="VersionFooterText"
+                                   Text=""
+                                   FontSize="12"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <DockPanel Margin="0,0,0,2">
                             <Button DockPanel.Dock="Right"

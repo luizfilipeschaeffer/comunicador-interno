@@ -116,7 +116,7 @@ public partial class MainWindow : Window
             _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
             _identity.HostName = me.HostName ?? _identity.HostName;
             LocalStore.Save(AppName, _identity);
-            _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+            _ = RefreshVersionFooterAsync();
             _ = RefreshSideHistoryAsync();
         }
         catch (Exception ex)
@@ -195,7 +195,7 @@ public partial class MainWindow : Window
             SetupPanel.Visibility = Visibility.Collapsed;
             WindowState = WindowState.Normal;
             Show();
-            _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+            _ = RefreshVersionFooterAsync();
             _ = RefreshSideHistoryAsync();
         }
         catch (Exception ex)
@@ -677,11 +677,64 @@ public partial class MainWindow : Window
             }
 
             await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: true);
+            await RefreshVersionFooterAsync();
         }
         catch (Exception ex)
         {
             System.Windows.MessageBox.Show(
                 "Falha ao buscar atualização: " + HubError.Describe(ex),
+                "Comunicador Interno — Admin");
+        }
+    }
+
+    private async Task RefreshVersionFooterAsync()
+    {
+        var current = AppVersion.Current;
+        var updateAvailable = false;
+        string? tip = null;
+
+        try
+        {
+            if (_hub.IsConnected)
+            {
+                var release = await _hub.GetReleaseAsync("admin");
+                var exe = Environment.ProcessPath;
+                if (release is not null
+                    && !string.IsNullOrWhiteSpace(release.PackagePath)
+                    && System.IO.File.Exists(release.PackagePath)
+                    && !string.IsNullOrWhiteSpace(exe)
+                    && FileSha256.NeedsUpdate(
+                        release.PackageSha256, release.Version, exe, current))
+                {
+                    updateAvailable = true;
+                    tip = $"Atualizar para {release.Version}";
+                }
+            }
+        }
+        catch
+        {
+            // footer best-effort
+        }
+
+        Dispatcher.Invoke(() =>
+        {
+            VersionFooterText.Text = "v" + current;
+            VersionUpdateButton.Visibility = updateAvailable ? Visibility.Visible : Visibility.Collapsed;
+            VersionUpdateButton.ToolTip = tip ?? "Nova versão disponível — clique para atualizar";
+        });
+    }
+
+    private async void VersionUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: true, reportUpToDate: true);
+            await RefreshVersionFooterAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                "Falha ao atualizar: " + HubError.Describe(ex),
                 "Comunicador Interno — Admin");
         }
     }
