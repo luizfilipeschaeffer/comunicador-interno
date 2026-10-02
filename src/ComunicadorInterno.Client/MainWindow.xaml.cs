@@ -234,14 +234,9 @@ public partial class MainWindow : Window
 
     public void BringToFront()
     {
+        // Sem toast: atalho/2ª instância e clique no tray ficam silenciosos.
         if (SetupPanel.Visibility == Visibility.Visible)
-        {
             ShowSetup();
-            return;
-        }
-
-        StatusToastWindow.ShowAlreadyRunning(
-            string.IsNullOrWhiteSpace(_identity.FullName) ? "Agente" : _identity.FullName!);
     }
 
     private void InitTray()

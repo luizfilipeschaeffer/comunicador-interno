@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using ComunicadorInterno.Shared;
 using WpfMessageBox = System.Windows.MessageBox;
@@ -8,12 +9,15 @@ namespace ComunicadorInterno.Client;
 
 /// <summary>
 /// Update do Client: automático 1×/dia às 12:30; manual via Admin ou tray.
+/// O stamp last-daily-update.txt guarda data/hora da última atualização; se o
+/// pacote disponível for mais recente, atualiza no horário ou quando o Admin mandar.
 /// Se não conseguir aplicar, aborta, reporta "outdated" e permanece online.
 /// </summary>
 internal sealed class ClientSilentUpdater
 {
     private static readonly TimeSpan DailyAt = new(12, 30, 0);
     private static readonly TimeSpan ApplyWait = TimeSpan.FromSeconds(25);
+    private const string StampFormat = "yyyy-MM-dd HH:mm:ss";
 
     private readonly HubClient _hub;
     private readonly Func<int?> _personId;
@@ -55,6 +59,7 @@ internal sealed class ClientSilentUpdater
                     release.PackageSha256, release.Version, current, AppVersion.Current))
             {
                 ShowInfo($"O Client já está na versão mais recente ({AppVersion.Current}).");
+                MarkLastUpdate();
                 await ReportStateSafeAsync("ok");
                 return;
             }
@@ -105,15 +110,26 @@ internal sealed class ClientSilentUpdater
                 return;
             }
 
-            if (AlreadyRanToday())
-                continue;
-
             try
             {
                 var release = await _hub.GetReleaseAsync("client", ct);
                 if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
+                    continue;
+
+                var current = Environment.ProcessPath;
+                var needsHash = !string.IsNullOrWhiteSpace(current) && File.Exists(current)
+                    && FileSha256.NeedsUpdate(
+                        release.PackageSha256, release.Version, current, AppVersion.Current);
+                var packageNewer = PackageIsNewerThanLastUpdate(release.PackagePath);
+
+                // Já aplicado (ou confirmado) para este pacote — nada a fazer.
+                if (!needsHash && !packageNewer)
+                    continue;
+
+                if (!needsHash)
                 {
-                    MarkRanToday();
+                    // Pacote mais novo no share, mas binário local já na versão → só alinha o stamp.
+                    MarkLastUpdate();
                     continue;
                 }
 
@@ -128,7 +144,6 @@ internal sealed class ClientSilentUpdater
             }
             catch
             {
-                MarkRanToday();
                 await ReportOutdatedSafeAsync();
             }
         }
@@ -145,9 +160,6 @@ internal sealed class ClientSilentUpdater
             if (!force && !isDaily && DateTime.UtcNow < _nextRetryUtc)
                 return false;
 
-            if (isDaily && AlreadyRanToday())
-                return false;
-
             var current = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
                 return false;
@@ -155,7 +167,7 @@ internal sealed class ClientSilentUpdater
             if (!FileSha256.NeedsUpdate(
                     update.PackageSha256, update.Version, current, AppVersion.Current))
             {
-                if (isDaily) MarkRanToday();
+                MarkLastUpdate();
                 await ReportStateSafeAsync("ok");
                 return false;
             }
@@ -175,7 +187,6 @@ internal sealed class ClientSilentUpdater
 
             // 2) Pede apply ao serviço/tarefa — sem encerrar o agente ainda
             ClientUpdateApplier.WritePending(update.Version);
-            if (isDaily) MarkRanToday();
             ClientApplyTask.RunNow();
 
             // 3) Espera apply (rename) ou aborta mantendo o agente no ar
@@ -186,6 +197,7 @@ internal sealed class ClientSilentUpdater
             if (!File.Exists(ClientServiceConstants.PendingUpdatePath))
             {
                 // Apply ok — reinicia no binário novo (serviço também relauncha)
+                MarkLastUpdate();
                 await ReportStateSafeAsync("updating");
                 System.Windows.Application.Current?.Dispatcher.Invoke(() =>
                 {
@@ -195,7 +207,7 @@ internal sealed class ClientSilentUpdater
                 return true;
             }
 
-            // Não deu: limpa pending e segue online como desatualizado
+            // Não deu: limpa pending e segue online como desatualizado (não marca stamp)
             ClientUpdateApplier.AbandonPending("timeout/falha no apply — abortado sem derrubar o agente");
             await ReportOutdatedSafeAsync();
             return false;
@@ -203,9 +215,7 @@ internal sealed class ClientSilentUpdater
         catch
         {
             ClientUpdateApplier.AbandonPending("exceção no update — abortado");
-            if (isDaily)
-                MarkRanToday();
-            else
+            if (!isDaily)
                 _nextRetryUtc = DateTime.UtcNow.AddMinutes(15);
 
             await ReportOutdatedSafeAsync();
@@ -245,12 +255,43 @@ internal sealed class ClientSilentUpdater
     private static string DailyStampPath =>
         Path.Combine(ClientServiceConstants.IncomingDir, "last-daily-update.txt");
 
-    private static bool AlreadyRanToday()
+    /// <summary>True se o pacote no share é mais recente que a última atualização local.</summary>
+    private static bool PackageIsNewerThanLastUpdate(string packagePath)
     {
         try
         {
-            if (!File.Exists(DailyStampPath)) return false;
-            return File.ReadAllText(DailyStampPath).Trim() == DateTime.Now.ToString("yyyy-MM-dd");
+            if (string.IsNullOrWhiteSpace(packagePath) || !File.Exists(packagePath))
+                return false;
+            if (!TryReadLastUpdate(out var last))
+                return true;
+            return File.GetLastWriteTime(packagePath) > last;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool TryReadLastUpdate(out DateTime last)
+    {
+        last = default;
+        try
+        {
+            if (!File.Exists(DailyStampPath))
+                return false;
+            var text = File.ReadAllText(DailyStampPath).Trim();
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+            if (DateTime.TryParseExact(
+                    text, StampFormat, CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out last))
+                return true;
+            // Compat: stamp antigo só com data
+            if (DateTime.TryParseExact(
+                    text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out last))
+                return true;
+            return DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out last);
         }
         catch
         {
@@ -258,12 +299,12 @@ internal sealed class ClientSilentUpdater
         }
     }
 
-    private static void MarkRanToday()
+    private static void MarkLastUpdate()
     {
         try
         {
             ClientServiceConstants.EnsureIncomingDirAcl();
-            File.WriteAllText(DailyStampPath, DateTime.Now.ToString("yyyy-MM-dd"));
+            File.WriteAllText(DailyStampPath, DateTime.Now.ToString(StampFormat, CultureInfo.InvariantCulture));
         }
         catch
         {

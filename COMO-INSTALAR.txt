@@ -10,8 +10,10 @@ Ou, se preferir o script PowerShell:
 
 O instalador pede, nesta ordem:
   1) numero do setor (1 = Suporte, 2 = Desenvolvimento)
-  2) nome do colaborador
-  3) TOKEN
+  2) gestor do time (S/N)
+  3) nome do colaborador
+  4) TOKEN
 
 O executavel usado e:
-  \\192.168.60.160\Instalacao\ComunicadorInterno\Client\ComunicadorInterno.Client.exe
+  \\192.168.60.160\Instalacao\ComunicadorInterno\Client\ComunicadorInterno.Client.exe --install --key XXXXXXXXX --name "NOME DO FUNCIONARIO AQUI" --sector Suporte/Desenvolvimento --gestor s/n
+  
