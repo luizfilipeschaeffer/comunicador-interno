@@ -145,6 +145,12 @@ public sealed class HubClient : IAsyncDisposable
         return _hub!.InvokeAsync("RemovePerson", personId, byAdminPersonId, cancellationToken: ct);
     }
 
+    public Task<PersonDto> RenamePersonAsync(int personId, string newFullName, int byAdminPersonId, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync<PersonDto>("RenamePerson", personId, newFullName, byAdminPersonId, cancellationToken: ct);
+    }
+
     public Task<CallEventDto> SendCallAsync(SendCallRequest request, CancellationToken ct = default)
     {
         EnsureHub();

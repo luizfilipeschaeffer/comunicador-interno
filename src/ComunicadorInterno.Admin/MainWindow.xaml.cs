@@ -273,6 +273,31 @@ public partial class MainWindow : Window
     {
         _people.Clear();
         _sectors.Clear();
+
+        var favIds = _identity.PersonId is int adminId
+            ? AdminFavoritesStore.Load(adminId)
+            : [];
+
+        foreach (var p in people)
+        {
+            var card = new PersonCardVm(p);
+            card.SetFavorite(favIds.Contains(p.Id));
+            _people[p.Id] = card;
+        }
+
+        // Favoritos deste perfil de ADM — no topo
+        var favorites = people
+            .Where(p => favIds.Contains(p.Id))
+            .OrderBy(p => p.FullName)
+            .ToList();
+        if (favorites.Count > 0)
+        {
+            var favGroup = new SectorGroupVm("★ Favoritos", isFavorites: true);
+            foreach (var p in favorites)
+                favGroup.People.Add(_people[p.Id]);
+            _sectors.Add(favGroup);
+        }
+
         foreach (var group in people
                      .OrderBy(p => p.IsAdmin ? 0 : 1)
                      .ThenBy(p => p.SectorName)
@@ -280,39 +305,67 @@ public partial class MainWindow : Window
         {
             var sectorVm = new SectorGroupVm(group.Key.SectorName);
             foreach (var p in group.OrderBy(x => x.FullName))
-            {
-                var card = new PersonCardVm(p);
-                _people[p.Id] = card;
-                sectorVm.People.Add(card);
-            }
+                sectorVm.People.Add(_people[p.Id]);
             _sectors.Add(sectorVm);
         }
     }
 
+    private void RefreshFavoritesSection()
+    {
+        var existing = _sectors.FirstOrDefault(s => s.IsFavorites);
+        if (existing is not null)
+            _sectors.Remove(existing);
+
+        if (_identity.PersonId is not int adminId)
+            return;
+
+        var favIds = AdminFavoritesStore.Load(adminId);
+        foreach (var card in _people.Values)
+            card.SetFavorite(favIds.Contains(card.Id));
+
+        var favorites = _people.Values
+            .Where(p => favIds.Contains(p.Id))
+            .OrderBy(p => p.FullName)
+            .ToList();
+        if (favorites.Count == 0)
+            return;
+
+        var favGroup = new SectorGroupVm("★ Favoritos", isFavorites: true);
+        foreach (var card in favorites)
+            favGroup.People.Add(card);
+        _sectors.Insert(0, favGroup);
+    }
+
     private void UpsertPerson(PersonDto person)
     {
+        var fav = _identity.PersonId is int adminId && AdminFavoritesStore.IsFavorite(adminId, person.Id);
+
         if (_people.TryGetValue(person.Id, out var existing))
         {
             existing.Update(person);
-            // sector change: rebuild simply
+            existing.SetFavorite(fav);
             if (!string.Equals(existing.SectorName, person.SectorName, StringComparison.Ordinal))
-                Rebuild(_people.Values.Select(v => v.ToDto()).Append(person).GroupBy(p => p.Id).Select(g => g.Last()).ToList());
+                Rebuild(_people.Values.Select(v => v.ToDto()).GroupBy(p => p.Id).Select(g => g.Last()).ToList());
+            else
+                RefreshFavoritesSection();
             return;
         }
 
-        var sector = _sectors.FirstOrDefault(s => s.Name == person.SectorName);
+        var sector = _sectors.FirstOrDefault(s => !s.IsFavorites && s.Name == person.SectorName);
         if (sector is null)
         {
             sector = new SectorGroupVm(person.SectorName);
-            var insertAt = person.IsAdmin ? 0 : _sectors.Count;
+            var insertAt = person.IsAdmin ? (_sectors.Any(s => s.IsFavorites) ? 1 : 0) : _sectors.Count;
             _sectors.Insert(Math.Min(insertAt, _sectors.Count), sector);
         }
 
         var card = new PersonCardVm(person);
+        card.SetFavorite(fav);
         _people[person.Id] = card;
         var idx = sector.People.ToList().FindIndex(p => string.Compare(p.FullName, person.FullName, StringComparison.OrdinalIgnoreCase) > 0);
         if (idx < 0) sector.People.Add(card);
         else sector.People.Insert(idx, card);
+        RefreshFavoritesSection();
     }
 
     private void RemovePersonFromUi(int personId)
@@ -325,6 +378,59 @@ public partial class MainWindow : Window
             if (sector.People.Remove(card) && sector.People.Count == 0)
                 _sectors.Remove(sector);
         }
+
+        if (_identity.PersonId is int adminId)
+        {
+            var favs = AdminFavoritesStore.Load(adminId);
+            if (favs.Remove(personId))
+                AdminFavoritesStore.Save(adminId, favs);
+        }
+        RefreshFavoritesSection();
+    }
+
+    private static PersonCardVm? CardFromMenuItem(object sender)
+    {
+        if (sender is not MenuItem item)
+            return null;
+        if (item.DataContext is PersonCardVm fromItem)
+            return fromItem;
+        if (item.Parent is ContextMenu { DataContext: PersonCardVm fromMenu })
+            return fromMenu;
+        if (item.Parent is ContextMenu { PlacementTarget: FrameworkElement { DataContext: PersonCardVm fromTarget } })
+            return fromTarget;
+        return null;
+    }
+
+    private async void EditPersonName_Click(object sender, RoutedEventArgs e)
+    {
+        var card = CardFromMenuItem(sender);
+        if (card is null || _identity.PersonId is not int adminId)
+            return;
+
+        var dialog = new EditNameDialog(card.FullName) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        try
+        {
+            var updated = await _hub.RenamePersonAsync(card.Id, dialog.ResultName, adminId);
+            UpsertPerson(updated);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(HubError.Describe(ex), "Comunicador Interno — Admin");
+        }
+    }
+
+    private void ToggleFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        var card = CardFromMenuItem(sender);
+        if (card is null || _identity.PersonId is not int adminId)
+            return;
+
+        var nowFav = AdminFavoritesStore.Toggle(adminId, card.Id);
+        card.SetFavorite(nowFav);
+        RefreshFavoritesSection();
     }
 
     private async void RemovePerson_Click(object sender, RoutedEventArgs e)
@@ -661,9 +767,10 @@ public partial class MainWindow : Window
     }
 }
 
-public sealed class SectorGroupVm(string name)
+public sealed class SectorGroupVm(string name, bool isFavorites = false)
 {
     public string Name { get; } = name;
+    public bool IsFavorites { get; } = isFavorites;
     public ObservableCollection<PersonCardVm> People { get; } = [];
 }
 
@@ -695,6 +802,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string? _appVersion;
     private string? _lastIp;
     private string? _hostName;
+    private bool _isFavorite;
     private System.Windows.Threading.DispatcherTimer? _responseColorTimer;
 
     public PersonCardVm(PersonDto dto)
@@ -723,8 +831,21 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
     public bool IsManager => _isManager;
+    public bool IsFavorite => _isFavorite;
+    public string FavoriteMenuHeader => _isFavorite ? "Remover dos favoritos" : "Favoritar";
+    public string FavoriteGlyph => "★";
+    public Visibility FavoriteGlyphVisibility => _isFavorite ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ManagerBadgeVisibility =>
         !_isAdmin && _isManager ? Visibility.Visible : Visibility.Collapsed;
+
+    public void SetFavorite(bool value)
+    {
+        if (_isFavorite == value) return;
+        _isFavorite = value;
+        OnPropertyChanged(nameof(IsFavorite));
+        OnPropertyChanged(nameof(FavoriteMenuHeader));
+        OnPropertyChanged(nameof(FavoriteGlyphVisibility));
+    }
 
     public string EquipmentLabel
     {
@@ -933,6 +1054,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         {
             "updating" when online => "Atualizando…",
             "updating" => "Offline · update travado",
+            "outdated" when online => "Online · desatualizado",
+            "outdated" => "Offline · desatualizado",
             "failed" when online => "Online · falha update",
             _ => online ? "Online" : "Offline"
         };

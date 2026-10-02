@@ -4,12 +4,13 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Update do Client: automático só 1×/dia às 12:30 (hora local).
-/// Fora disso, só via push manual do Admin (SignalR UpdateAvailable).
+/// Update do Client: automático 1×/dia às 12:30; manual via Admin.
+/// Se não conseguir aplicar, aborta, reporta "outdated" e permanece online.
 /// </summary>
 internal sealed class ClientSilentUpdater
 {
     private static readonly TimeSpan DailyAt = new(12, 30, 0);
+    private static readonly TimeSpan ApplyWait = TimeSpan.FromSeconds(25);
 
     private readonly HubClient _hub;
     private readonly Func<int?> _personId;
@@ -22,7 +23,6 @@ internal sealed class ClientSilentUpdater
         _personId = personId;
     }
 
-    /// <summary>Push manual do Admin (ou legado).</summary>
     public void OnUpdateAvailable(UpdateAvailableDto update)
     {
         if (!string.Equals(update.App, "client", StringComparison.OrdinalIgnoreCase))
@@ -54,7 +54,7 @@ internal sealed class ClientSilentUpdater
                 var release = await _hub.GetReleaseAsync("client", ct);
                 if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
                 {
-                    MarkRanToday(); // não martelar o share o dia inteiro
+                    MarkRanToday();
                     continue;
                 }
 
@@ -70,6 +70,7 @@ internal sealed class ClientSilentUpdater
             catch
             {
                 MarkRanToday();
+                await ReportOutdatedSafeAsync();
             }
         }
     }
@@ -95,10 +96,11 @@ internal sealed class ClientSilentUpdater
                     update.PackageSha256, update.Version, current, AppVersion.Current))
             {
                 if (isDaily) MarkRanToday();
+                await ReportStateSafeAsync("ok");
                 return;
             }
 
-            // Aguarda overlay de chamada fechar (até ~10 min)
+            // Já sabemos que está desatualizado — se a aplicação falhar, admin vê isso.
             var waitUntil = DateTime.UtcNow.AddMinutes(10);
             while (CallAlertPresenter.HasOpenAlerts && DateTime.UtcNow < waitUntil)
                 await Task.Delay(1000);
@@ -108,38 +110,44 @@ internal sealed class ClientSilentUpdater
             if (!File.Exists(source))
                 throw new FileNotFoundException("Pacote de update não encontrado no share.", source);
 
+            // 1) Baixa com o app ainda online
             await CopyFileAsync(source, ClientServiceConstants.IncomingExePath);
+
+            // 2) Pede apply ao serviço/tarefa — sem encerrar o agente ainda
             ClientUpdateApplier.WritePending(update.Version);
             if (isDaily) MarkRanToday();
-
-            var personId = _personId();
-            if (personId is int id)
-            {
-                try { await _hub.ReportUpdateStateAsync(id, "updating"); }
-                catch { /* ignore */ }
-            }
-
             ClientApplyTask.RunNow();
 
-            System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+            // 3) Espera apply (rename) ou aborta mantendo o agente no ar
+            var deadline = DateTime.UtcNow + ApplyWait;
+            while (File.Exists(ClientServiceConstants.PendingUpdatePath) && DateTime.UtcNow < deadline)
+                await Task.Delay(500);
+
+            if (!File.Exists(ClientServiceConstants.PendingUpdatePath))
             {
-                try { System.Windows.Application.Current.Shutdown(); }
-                catch { Environment.Exit(0); }
-            });
+                // Apply ok — reinicia no binário novo (serviço também relauncha)
+                await ReportStateSafeAsync("updating");
+                System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    try { System.Windows.Application.Current.Shutdown(); }
+                    catch { Environment.Exit(0); }
+                });
+                return;
+            }
+
+            // Não deu: limpa pending e segue online como desatualizado
+            ClientUpdateApplier.AbandonPending("timeout/falha no apply — abortado sem derrubar o agente");
+            await ReportOutdatedSafeAsync();
         }
         catch
         {
+            ClientUpdateApplier.AbandonPending("exceção no update — abortado");
             if (isDaily)
-                MarkRanToday(); // próxima tentativa só amanhã 12:30
+                MarkRanToday();
             else
                 _nextRetryUtc = DateTime.UtcNow.AddMinutes(15);
 
-            var personId = _personId();
-            if (personId is int id)
-            {
-                try { await _hub.ReportUpdateStateAsync(id, "failed"); }
-                catch { /* ignore */ }
-            }
+            await ReportOutdatedSafeAsync();
         }
         finally
         {
@@ -147,10 +155,22 @@ internal sealed class ClientSilentUpdater
         }
     }
 
+    private async Task ReportOutdatedSafeAsync()
+    {
+        await ReportStateSafeAsync("outdated");
+    }
+
+    private async Task ReportStateSafeAsync(string state)
+    {
+        var personId = _personId();
+        if (personId is not int id) return;
+        try { await _hub.ReportUpdateStateAsync(id, state); }
+        catch { /* ignore */ }
+    }
+
     private static TimeSpan DelayUntilNextDailyWindow()
     {
         var now = DateTime.Now;
-        // Já estamos no minuto 12:30 → dispara em seguida (uma vez)
         if (now.TimeOfDay.Hours == DailyAt.Hours && now.TimeOfDay.Minutes == DailyAt.Minutes)
             return TimeSpan.FromSeconds(2);
 

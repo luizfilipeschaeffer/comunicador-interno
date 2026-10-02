@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using ComunicadorInterno.Shared;
 
@@ -148,7 +149,7 @@ public partial class MainWindow : Window
                     _identity.HostName = me.HostName ?? _identity.HostName;
                     _identity.PendingReassociate = false;
                     LocalStore.Save(AppName, _identity);
-                    try { await _hub.ReportUpdateStateAsync(me.Id, "ok", ct); } catch { /* ignore */ }
+                    await ReportPresenceUpdateStateAsync(ct);
                     GoBackground();
 
                     if (!_announcedOnline)
@@ -180,6 +181,27 @@ public partial class MainWindow : Window
         finally
         {
             Interlocked.Exchange(ref _connectLoopRunning, 0);
+        }
+    }
+
+    private async Task ReportPresenceUpdateStateAsync(CancellationToken ct)
+    {
+        if (_identity.PersonId is not int id) return;
+        try
+        {
+            var current = Environment.ProcessPath;
+            var release = await _hub.GetReleaseAsync("client", ct);
+            var outdated = release is not null
+                && !string.IsNullOrWhiteSpace(current)
+                && File.Exists(current)
+                && FileSha256.NeedsUpdate(
+                    release.PackageSha256, release.Version, current, AppVersion.Current);
+
+            await _hub.ReportUpdateStateAsync(id, outdated ? "outdated" : "ok", ct);
+        }
+        catch
+        {
+            try { await _hub.ReportUpdateStateAsync(id, "ok", ct); } catch { /* ignore */ }
         }
     }
 

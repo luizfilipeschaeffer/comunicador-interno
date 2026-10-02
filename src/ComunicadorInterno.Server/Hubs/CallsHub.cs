@@ -92,7 +92,9 @@ public class CallsHub(
         }
         else
         {
-            person.FullName = request.FullName.Trim();
+            // Ativo: não sobrescreve nome (Admin pode ter renomeado). Reassociate = troca explícita.
+            if (request.Reassociate)
+                person.FullName = request.FullName.Trim();
             person.SectorId = sector.Id;
             person.Sector = sector;
             person.IsManager = isManager;
@@ -238,6 +240,32 @@ public class CallsHub(
         // Desconecta o agente removido — ele só volta após novo cadastro/reinstall
         foreach (var connectionId in connections)
             presence.SetOffline(connectionId);
+    }
+
+    public async Task<PersonDto> RenamePerson(int personId, string newFullName, int byAdminPersonId)
+    {
+        var admin = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Administrador não encontrado.");
+
+        if (!admin.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode editar nomes.");
+
+        var name = (newFullName ?? "").Trim();
+        if (name.Length < 2)
+            throw new HubException("Informe um nome válido (mín. 2 caracteres).");
+
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
+            ?? throw new HubException("Colaborador não encontrado.");
+
+        person.FullName = name;
+        person.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+
+        var dto = ToDto(person, presence.IsOnline(person.Id));
+        await Clients.All.SendAsync(HubEvents.PersonUpserted, dto);
+        return dto;
     }
 
     public async Task<CallEventDto> SendCall(SendCallRequest request)

@@ -5,15 +5,16 @@ namespace ComunicadorInterno.Client;
 
 internal static class ClientUpdateApplier
 {
-    /// <summary>
-    /// Após N falhas consecutivas o watchdog abandona o pending para o agente voltar online.
-    /// Sem isso o serviço mata o agente em loop eterno e o Admin fica em "Atualizando…".
-    /// </summary>
-    public const int MaxConsecutiveApplyFailures = 5;
+    /// <summary>Poucas tentativas: se não aplicar, abandona e o agente segue online.</summary>
+    public const int MaxConsecutiveApplyFailures = 2;
 
     public static bool ShouldAbandon(int consecutiveFailures) =>
         consecutiveFailures >= MaxConsecutiveApplyFailures;
 
+    /// <summary>
+    /// Aplica pending via rename+copy SEM matar o agente antes.
+    /// Se falhar, o agente continua rodando (caller abandona o pending).
+    /// </summary>
     public static bool TryApplyPending()
     {
         if (!File.Exists(ClientServiceConstants.PendingUpdatePath))
@@ -24,38 +25,26 @@ internal static class ClientUpdateApplier
             return false;
         }
 
-        SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
-        Thread.Sleep(400);
-        SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
-
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        Exception? last = null;
-        while (DateTime.UtcNow < deadline)
+        try
         {
-            try
-            {
-                ReplaceInstalledExe(ClientServiceConstants.IncomingExePath);
-                ClientServiceConstants.EnsureInstallDirAcl();
-                TryClearPending();
-                try { File.Delete(ClientServiceConstants.IncomingExePath); } catch { /* ignore */ }
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                last = ex;
-                SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
-                Thread.Sleep(400);
-            }
+            // Rename funciona com o .exe em uso; não precisa matar o agente para tentar.
+            ReplaceInstalledExe(ClientServiceConstants.IncomingExePath);
+            ClientServiceConstants.EnsureInstallDirAcl();
+            TryClearPending();
+            try { File.Delete(ClientServiceConstants.IncomingExePath); } catch { /* ignore */ }
+            return true;
         }
-
-        EventLogSafe("Falha ao aplicar update: " + (last?.Message ?? "desconhecido"));
-        return false;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            EventLogSafe("Falha ao aplicar update (agente permanece online): " + ex.Message);
+            return false;
+        }
     }
 
     /// <summary>
-    /// Troca o .exe instalado mesmo com o serviço rodando a partir dele.
+    /// Troca o .exe instalado mesmo com processos rodando a partir dele.
     /// No Windows, rename de .exe em uso funciona; File.Copy overwrite no arquivo
-    /// travado falha — e isso deixava o watchdog em loop matando o agente.
+    /// travado falha.
     /// </summary>
     public static void ReplaceInstalledExe(string sourceExe)
     {
@@ -74,7 +63,6 @@ internal static class ClientUpdateApplier
         }
         catch
         {
-            // rollback best-effort se a cópia falhar após o rename
             try
             {
                 if (!File.Exists(installed) && File.Exists(backup))
@@ -88,21 +76,15 @@ internal static class ClientUpdateApplier
         catch { /* em uso pelo processo do serviço — limpa no próximo apply/start */ }
     }
 
-    /// <summary>
-    /// Descarta pending/incoming para o watchdog poder relançar o agente.
-    /// O servidor reoferece o update no próximo Register.
-    /// </summary>
     public static void AbandonPending(string reason)
     {
         TryClearPending();
         try { File.Delete(ClientServiceConstants.IncomingExePath); } catch { /* ignore */ }
-        EventLogSafe("Update abandonado — agente será relançado. " + reason);
+        EventLogSafe("Update abortado (client segue online). " + reason);
     }
 
     /// <summary>
-    /// Chamado no start do agente: se há pending preso (serviço antigo em loop),
-    /// remove para o watchdog parar de matar o processo e o client voltar online.
-    /// O update será reoferecido pelo servidor depois.
+    /// No start do agente: limpa pending preso para nunca ficar offline por update.
     /// </summary>
     public static void ClearStuckPendingFromAgent()
     {
@@ -110,9 +92,9 @@ internal static class ClientUpdateApplier
         {
             if (!File.Exists(ClientServiceConstants.PendingUpdatePath))
                 return;
-            // Pending recente = update em andamento; só limpa se travado (>3 min)
+            // Pending com menos de 20s pode ser apply em andamento — espera
             var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(ClientServiceConstants.PendingUpdatePath);
-            if (age < TimeSpan.FromMinutes(3))
+            if (age < TimeSpan.FromSeconds(20))
                 return;
 
             TryClearPending();
@@ -120,7 +102,7 @@ internal static class ClientUpdateApplier
         }
         catch
         {
-            // best-effort — pasta incoming é gravável por Users
+            // best-effort
         }
     }
 

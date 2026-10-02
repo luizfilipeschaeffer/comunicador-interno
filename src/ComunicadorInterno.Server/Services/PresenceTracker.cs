@@ -24,7 +24,7 @@ public sealed class PresenceTracker
                 lock (set) set.Add(connectionId);
                 return set;
             });
-        // Voltou online: limpa "updating" órfão (client reporta ok em seguida; evita flash no Admin)
+        // Voltou online: limpa só "updating" órfão (mantém "outdated" para o Admin ver)
         if (_updateStates.TryGetValue(personId, out var entry) && entry.State == "updating")
             _updateStates.TryRemove(personId, out _);
     }

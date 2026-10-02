@@ -101,32 +101,28 @@ internal sealed class ClientWindowsService : ServiceBase
 
                 if (File.Exists(ClientServiceConstants.PendingUpdatePath))
                 {
-                    KillTrackedAgent();
-                    SessionProcessLauncher.KillAgents(exe);
+                    // NÃO mata o agente antes de tentar — se falhar, ele segue online.
                     if (ClientUpdateApplier.TryApplyPending())
                     {
                         _pendingApplyFailures = 0;
+                        // Binário novo no disco: reinicia o agente para carregar a versão nova
+                        KillTrackedAgent();
+                        SessionProcessLauncher.KillAgents(exe);
                     }
                     else if (File.Exists(ClientServiceConstants.PendingUpdatePath))
                     {
                         _pendingApplyFailures++;
-                        // Dispara a tarefa SYSTEM (rename) — cobre serviço antigo / race
                         ClientApplyTask.RunNow();
                         if (ClientUpdateApplier.ShouldAbandon(_pendingApplyFailures))
                         {
                             ClientUpdateApplier.AbandonPending(
-                                $"falhou {_pendingApplyFailures}x consecutivas");
+                                $"falhou {_pendingApplyFailures}x — agent permanece online");
                             _pendingApplyFailures = 0;
                         }
-                        else
-                        {
-                            Thread.Sleep(1500);
-                            continue;
-                        }
+                        // Sem continue: deixa o agente vivo e tenta de novo no próximo tick se ainda houver pending
                     }
                     else
                     {
-                        // pending limpo (incoming ausente) — segue para relançar
                         _pendingApplyFailures = 0;
                     }
                 }
