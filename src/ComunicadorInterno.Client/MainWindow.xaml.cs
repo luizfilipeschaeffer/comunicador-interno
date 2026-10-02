@@ -17,8 +17,6 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _connectCts;
     private CancellationTokenSource? _updaterCts;
     private int _connectLoopRunning;
-    private bool _announcedOnline;
-    private bool _announcedSearch;
 
     public MainWindow()
     {
@@ -95,12 +93,6 @@ public partial class MainWindow : Window
 
         try
         {
-            if (!_announcedSearch)
-            {
-                _announcedSearch = true;
-                Dispatcher.Invoke(() => StatusToastWindow.ShowSearching());
-            }
-
             while (!ct.IsCancellationRequested && !_serviceStopRequested)
             {
                 try
@@ -153,14 +145,6 @@ public partial class MainWindow : Window
                     ClearSeedIdentity();
                     await ReportPresenceUpdateStateAsync(ct);
                     GoBackground();
-
-                    if (!_announcedOnline)
-                    {
-                        _announcedOnline = true;
-                        var server = _hub.ServerUrl ?? url;
-                        Dispatcher.Invoke(() => StatusToastWindow.ShowOnline(server, me.FullName));
-                    }
-
                     return;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -174,7 +158,6 @@ public partial class MainWindow : Window
                 }
                 catch
                 {
-                    _announcedOnline = false;
                     try { await Task.Delay(3000, ct); }
                     catch (OperationCanceledException) { return; }
                 }
@@ -212,10 +195,7 @@ public partial class MainWindow : Window
         {
             if (_serviceStopRequested) return;
             if (state is "desconectado")
-            {
-                _announcedOnline = false;
                 _ = StartConnectLoopAsync();
-            }
         });
 
     private void OnPersonUpserted(PersonDto person) =>
@@ -315,8 +295,6 @@ public partial class MainWindow : Window
         LocalStore.Save(AppName, _identity);
 
         GoBackground();
-        _announcedOnline = false;
-        _announcedSearch = false;
         await StartConnectLoopAsync();
     }
 
@@ -336,7 +314,6 @@ public partial class MainWindow : Window
         _identity.SectorName = null;
         _identity.PendingReassociate = false;
         LocalStore.Save(AppName, _identity);
-        _announcedOnline = false;
         _ = _hub.DisposeAsync().AsTask();
         ShowSetup();
         SetupStatus.Text = "Removido pelo administrador. Cadastre-se novamente ou reinstale o cliente.";

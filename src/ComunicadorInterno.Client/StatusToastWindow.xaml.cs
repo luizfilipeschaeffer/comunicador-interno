@@ -27,24 +27,6 @@ public partial class StatusToastWindow : Window
         timer.Start();
     }
 
-    public static void ShowOnline(string serverUrl, string personName)
-    {
-        var toast = new StatusToastWindow(
-            "Online",
-            personName,
-            autoCloseMs: 2500);
-        toast.Show();
-    }
-
-    public static void ShowSearching()
-    {
-        var toast = new StatusToastWindow(
-            "Conectando…",
-            "Procurando servidor",
-            autoCloseMs: 1800);
-        toast.Show();
-    }
-
     public static void ShowAlreadyRunning(string personName)
     {
         var toast = new StatusToastWindow(
