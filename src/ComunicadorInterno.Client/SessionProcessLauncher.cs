@@ -106,6 +106,28 @@ internal static class SessionProcessLauncher
         }
     }
 
+    /// <summary>Mata todo processo com o mesmo nome do .exe (serviço, agente, cópia LocalAppData), exceto o atual.</summary>
+    public static void KillAllByName(string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+            return;
+
+        var name = Path.GetFileNameWithoutExtension(exePath);
+        foreach (var p in Process.GetProcessesByName(name))
+        {
+            try
+            {
+                if (p.Id == Environment.ProcessId) continue;
+                p.Kill(entireProcessTree: true);
+                p.WaitForExit(5000);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+    }
+
     public static bool TryLaunchAgent(string exePath, out int processId, out string error)
     {
         processId = 0;

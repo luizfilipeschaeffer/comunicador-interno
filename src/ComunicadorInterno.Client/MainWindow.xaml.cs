@@ -37,6 +37,7 @@ public partial class MainWindow : Window
             NameBox.Text = _identity.FullName;
 
         ShowInTaskbar = false;
+        ShowActivated = false;
         WindowState = WindowState.Minimized;
         Visibility = Visibility.Hidden;
 
@@ -278,7 +279,8 @@ public partial class MainWindow : Window
     private void ShowSetup()
     {
         SetupPanel.Visibility = Visibility.Visible;
-        ShowInTaskbar = true;
+        ShowInTaskbar = false;
+        ShowActivated = true;
         Visibility = Visibility.Visible;
         WindowState = WindowState.Normal;
         Show();
@@ -291,6 +293,7 @@ public partial class MainWindow : Window
     {
         SetupPanel.Visibility = Visibility.Collapsed;
         ShowInTaskbar = false;
+        ShowActivated = false;
         WindowState = WindowState.Minimized;
         Visibility = Visibility.Hidden;
         Hide();
@@ -386,10 +389,9 @@ public partial class MainWindow : Window
     {
         if (_serviceStopRequested)
             return;
-        if (SetupPanel.Visibility == Visibility.Visible)
-            return;
+        // Nunca destrói a janela: agente fica só na bandeja, sem ícone na barra.
         e.Cancel = true;
-        Hide();
+        GoBackground();
     }
 
     protected override async void OnClosed(EventArgs e)

@@ -220,6 +220,17 @@ public static class DbSeed
                     new { label = "Pode passar", color = "#27AE60" },
                     new { label = "Estou em ligação", color = "#3498DB" }
                 }, JsonOptions)
+            },
+            new MessageTemplate
+            {
+                Code = "abrir-brazip",
+                Title = "Abrir o Brazip",
+                Body = "Por favor, abra o Brazip.",
+                BackgroundHex = "#2C1A4D",
+                ResponsesJson = JsonSerializer.Serialize(new[]
+                {
+                    new { label = "Ok, abrindo", color = "#2ECC71" }
+                }, JsonOptions)
             }
         };
 

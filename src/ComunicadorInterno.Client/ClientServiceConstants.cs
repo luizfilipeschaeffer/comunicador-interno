@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32;
@@ -206,5 +207,125 @@ internal static class ClientServiceConstants
     {
         try { Registry.LocalMachine.DeleteSubKeyTree(RegistryPath, throwOnMissingSubKey: false); }
         catch { /* ignore */ }
+        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\ComunicadorInterno", throwOnMissingSubKey: false); }
+        catch { /* ignore */ }
     }
+
+    /// <summary>Raiz ProgramData do produto (pai de Client).</summary>
+    public static string ProgramDataRoot =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "ComunicadorInterno");
+
+    private const string MachineEnvironmentKey =
+        @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+    public static bool IsMachinePathConfigured()
+    {
+        if (!TryReadMachinePath(out var current, out _))
+            return false;
+        var dir = InstallDir;
+        return SplitPath(current).Any(p => string.Equals(p, dir, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static bool IsMarkedInstalled()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(RegistryPath, writable: false);
+            var path = key?.GetValue(InstallPathValue)?.ToString();
+            return !string.IsNullOrWhiteSpace(path);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Coloca InstallDir no PATH da máquina para CLI de qualquer pasta.</summary>
+    public static void EnsureMachinePath()
+    {
+        if (!TryReadMachinePath(out var current, out var kind))
+            return;
+
+        var dir = InstallDir;
+        var parts = SplitPath(current);
+        if (parts.Any(p => string.Equals(p, dir, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        parts.Add(dir);
+        WriteMachinePath(string.Join(";", parts), kind);
+        BroadcastEnvironmentChange();
+    }
+
+    /// <summary>Remove InstallDir do PATH da máquina (uninstall).</summary>
+    public static void RemoveMachinePath()
+    {
+        if (!TryReadMachinePath(out var current, out var kind))
+            return;
+
+        var dir = InstallDir;
+        var parts = SplitPath(current)
+            .Where(p => !string.Equals(p, dir, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (parts.Count == SplitPath(current).Count)
+            return;
+
+        WriteMachinePath(string.Join(";", parts), kind);
+        BroadcastEnvironmentChange();
+    }
+
+    private static List<string> SplitPath(string path) =>
+        path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+
+    private static bool TryReadMachinePath(out string value, out RegistryValueKind kind)
+    {
+        value = "";
+        kind = RegistryValueKind.ExpandString;
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(MachineEnvironmentKey, writable: false);
+            if (key is null) return false;
+            kind = key.GetValueKind("Path");
+            value = key.GetValue("Path", "", RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString()
+                    ?? "";
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void WriteMachinePath(string value, RegistryValueKind kind)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(MachineEnvironmentKey, writable: true)
+            ?? throw new InvalidOperationException("Não foi possível gravar o PATH da máquina (Admin).");
+        // Preserva REG_EXPAND_SZ quando já era expandível
+        key.SetValue("Path", value, kind == RegistryValueKind.String ? RegistryValueKind.String : RegistryValueKind.ExpandString);
+    }
+
+    private static void BroadcastEnvironmentChange()
+    {
+        try
+        {
+            _ = SendMessageTimeout(
+                new IntPtr(0xffff), // HWND_BROADCAST
+                0x001A,             // WM_SETTINGCHANGE
+                IntPtr.Zero,
+                "Environment",
+                0x0002,             // SMTO_ABORTIFHUNG
+                5000,
+                out _);
+        }
+        catch
+        {
+            // novos processos/consoles pegam no próximo logon se o broadcast falhar
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint Msg, IntPtr wParam, string lParam,
+        uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 }

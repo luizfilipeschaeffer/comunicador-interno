@@ -37,10 +37,16 @@ public partial class App : System.Windows.Application
         StartStopListener();
 
         base.OnStartup(e);
+        // Agente em bandeja: sem botão na barra de tarefas.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var window = new MainWindow();
         MainWindow = window;
         _guard!.OnActivate = () => window.Dispatcher.Invoke(window.BringToFront);
+        window.ShowInTaskbar = false;
+        window.ShowActivated = false;
+        window.WindowState = WindowState.Minimized;
         window.Show();
+        window.Hide();
     }
 
     private void StartStopListener()

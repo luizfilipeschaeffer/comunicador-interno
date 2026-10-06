@@ -6,10 +6,11 @@
         Background="{StaticResource BgBrush}"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
+        ShowActivated="False"
         StateChanged="Window_StateChanged"
         Closing="Window_Closing">
     <Grid Margin="20">
-        <Border x:Name="SetupPanel" Visibility="Visible">
+        <Border x:Name="SetupPanel" Visibility="Collapsed">
             <StackPanel VerticalAlignment="Center" MaxWidth="400">
                 <TextBlock Text="Comunicador Interno — Cliente" FontSize="26" FontWeight="SemiBold"
                            Foreground="{StaticResource TextBrush}" Margin="0,0,0,8"/>

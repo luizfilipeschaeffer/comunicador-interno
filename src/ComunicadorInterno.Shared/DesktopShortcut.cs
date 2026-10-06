@@ -45,6 +45,31 @@ public static class DesktopShortcut
         }
     }
 
+    public static void Remove(string shortcutName)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(shortcutName))
+            return;
+
+        var fileName = shortcutName.Trim() + ".lnk";
+        TryDeleteFile(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), fileName));
+        TryDeleteFile(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), fileName));
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // best-effort
+        }
+    }
+
     private static void Set(Type t, object target, string name, object value) =>
         t.InvokeMember(name, BindingFlags.SetProperty, null, target, [value]);
 }
