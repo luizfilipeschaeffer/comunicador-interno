@@ -256,7 +256,11 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             if (_people.TryGetValue(personId, out var card))
+            {
                 card.IsOnline = online;
+                if (!online)
+                    card.IsAvailable = false;
+            }
         });
 
     private void OnCallStatus(CallStatusDto status) =>
@@ -312,7 +316,10 @@ public partial class MainWindow : Window
                      .GroupBy(p => new { p.SectorId, p.SectorName }))
         {
             var sectorVm = new SectorGroupVm(group.Key.SectorName);
-            foreach (var p in group.OrderBy(x => x.FullName))
+            foreach (var p in group
+                         .OrderByDescending(x => x.IsAvailable)
+                         .ThenByDescending(x => x.IsOnline)
+                         .ThenBy(x => x.FullName))
                 sectorVm.People.Add(_people[p.Id]);
             _sectors.Add(sectorVm);
         }
@@ -970,6 +977,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static readonly SolidColorBrush UninstalledOnLight = BrushFromHex("#B45309");
 
     private bool _isOnline;
+    private bool _isAvailable;
     private string _statusLabel;
     private string _detailLabel = "";
     private string _presenceLabel;
@@ -1011,11 +1019,12 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _isOnline = dto.IsOnline;
+        _isAvailable = dto.IsAvailable;
         _appVersion = dto.AppVersion;
         _updateState = NormalizeUpdateState(dto.UpdateState);
         _lastIp = dto.LastIpAddress;
         _hostName = dto.HostName;
-        _presenceLabel = PresenceText(_isOnline, _updateState);
+        _presenceLabel = PresenceText(_isOnline, _isAvailable, _updateState);
         _statusLabel = "";
         _detailLabel = "";
     }
@@ -1117,9 +1126,23 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         {
             if (_isOnline == value) return;
             _isOnline = value;
+            if (!value) _isAvailable = false;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(IsAvailable));
             RefreshPresenceLabel();
             NotifyCardChrome();
+        }
+    }
+
+    public bool IsAvailable
+    {
+        get => _isAvailable;
+        set
+        {
+            if (_isAvailable == value) return;
+            _isAvailable = value;
+            OnPropertyChanged();
+            RefreshPresenceLabel();
         }
     }
 
@@ -1187,6 +1210,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             case "sent":
             case "delivered":
             case "offline":
+            case "unavailable":
             case "escalated":
             case "unanswered":
                 MarkWaiting();
@@ -1194,6 +1218,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
                 {
                     "delivered" => $"Entregue: {title}",
                     "offline" => $"Offline: {title}",
+                    "unavailable" => $"Indisponível: {title}",
                     "escalated" => $"Encaminhado ao gestor: {title}",
                     "unanswered" => $"Sem gestor online: {title}",
                     _ => $"Enviada: {title}"
@@ -1282,7 +1307,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _lastIp = dto.LastIpAddress;
         _hostName = dto.HostName;
         _isOnline = dto.IsOnline;
+        _isAvailable = dto.IsAvailable;
         OnPropertyChanged(nameof(IsOnline));
+        OnPropertyChanged(nameof(IsAvailable));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(SectorName));
@@ -1298,10 +1325,10 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public PersonDto ToDto() =>
         new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
-            _lastIp, _hostName, IsManager);
+            _lastIp, _hostName, IsManager, IsAvailable);
 
     private void RefreshPresenceLabel() =>
-        PresenceLabel = PresenceText(_isOnline, _updateState);
+        PresenceLabel = PresenceText(_isOnline, _isAvailable, _updateState);
 
     private void NotifyCardChrome()
     {
@@ -1324,16 +1351,20 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         return state.Trim().ToLowerInvariant();
     }
 
-    private static string PresenceText(bool online, string? updateState) =>
+    private static string PresenceText(bool online, bool available, string? updateState) =>
         updateState switch
         {
             "uninstalled" => "Desinstalado",
             "updating" when online => "Atualizando…",
             "updating" => "Offline · update travado",
-            "outdated" when online => "Online · desatualizado",
+            "outdated" when online && available => "Online · desatualizado",
+            "outdated" when online => "Online · indisponível · desatualizado",
             "outdated" => "Offline · desatualizado",
-            "failed" when online => "Online · falha update",
-            _ => online ? "Online" : "Offline"
+            "failed" when online && available => "Online · falha update",
+            "failed" when online => "Online · indisponível · falha update",
+            _ when online && available => "Online",
+            _ when online => "Online · indisponível",
+            _ => "Offline"
         };
 
     public event PropertyChangedEventHandler? PropertyChanged;

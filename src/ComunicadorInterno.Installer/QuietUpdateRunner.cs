@@ -87,6 +87,21 @@ internal static class QuietUpdateRunner
 
         try { InstallEngine.EnsureClientOnMachinePath(); } catch { /* ignore */ }
 
+        // Pós-update: instala serviço de presença (SYSTEM se possível) + espelha identidade
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = InstallEngine.InstalledClientExePath,
+                Arguments = "--apply-pending",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = InstallEngine.InstallDir
+            })?.WaitForExit(60_000);
+        }
+        catch { /* apply task SYSTEM completa em ≤1 min */ }
+
         Process.Start(new ProcessStartInfo
         {
             FileName = InstallEngine.InstalledClientExePath,

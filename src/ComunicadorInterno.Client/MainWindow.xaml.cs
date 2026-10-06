@@ -19,11 +19,27 @@ public partial class MainWindow : Window
     private bool _serviceStopRequested;
     private CancellationTokenSource? _connectCts;
     private int _connectLoopRunning;
+    private bool _sessionWatchStarted;
 
     public MainWindow()
     {
         InitializeComponent();
         _identity = LocalStore.Load(AppName);
+        // Preferência: dados de ProgramData (serviço) se Roaming ainda não tem PersonId
+        try
+        {
+            var machine = MachineIdentityStore.Load();
+            if (_identity.PersonId is null && machine.PersonId is not null)
+            {
+                _identity.PersonId = machine.PersonId;
+                if (string.IsNullOrWhiteSpace(_identity.FullName))
+                    _identity.FullName = machine.FullName;
+                if (string.IsNullOrWhiteSpace(_identity.SectorName))
+                    _identity.SectorName = machine.SectorName;
+                _identity.IsManager = machine.IsManager;
+            }
+        }
+        catch { /* ignore */ }
         SectorCombo.ItemsSource = AppConstants.ClientSectors;
         SectorCombo.SelectedIndex = 0;
         if (!string.IsNullOrWhiteSpace(_identity.SectorName))
@@ -110,6 +126,7 @@ public partial class MainWindow : Window
                     }
 
                     LocalStore.Save(AppName, _identity);
+                    MachineIdentityStore.MirrorFrom(_identity);
                     await _hub.ConnectAsync(url, ct);
 
                     if (string.IsNullOrWhiteSpace(_identity.FullName)
@@ -128,8 +145,10 @@ public partial class MainWindow : Window
                         _identity.IsManager = known.IsManager;
                         _identity.PersonId = known.Id;
                         LocalStore.Save(AppName, _identity);
+                        MachineIdentityStore.MirrorFrom(_identity);
                     }
 
+                    var available = SessionAvailability.IsDesktopUnlocked();
                     var me = await _hub.RegisterAsync(
                         RegisterRequestFactory.FromIdentity(
                             _identity,
@@ -137,7 +156,9 @@ public partial class MainWindow : Window
                             _identity.SectorName!,
                             asAdmin: false,
                             reassociate: _identity.PendingReassociate),
-                        AppVersion.Current, ct);
+                        AppVersion.Current,
+                        available,
+                        ct);
                     _identity.PersonId = me.Id;
                     _identity.SectorName = me.SectorName;
                     _identity.FullName = me.FullName;
@@ -146,8 +167,10 @@ public partial class MainWindow : Window
                     _identity.HostName = me.HostName ?? _identity.HostName;
                     _identity.PendingReassociate = false;
                     LocalStore.Save(AppName, _identity);
+                    MachineIdentityStore.MirrorFrom(_identity);
                     ClearSeedIdentity();
                     await ReportPresenceUpdateStateAsync(ct);
+                    StartSessionWatch();
                     GoBackground();
                     return;
                 }
@@ -192,6 +215,25 @@ public partial class MainWindow : Window
         {
             try { await _hub.ReportUpdateStateAsync(id, "ok", ct); } catch { /* ignore */ }
         }
+    }
+
+    private void StartSessionWatch()
+    {
+        if (_sessionWatchStarted) return;
+        _sessionWatchStarted = true;
+        SessionAvailability.Subscribe(available =>
+        {
+            if (_identity.PersonId is not int id) return;
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    if (_hub.IsConnected)
+                        await _hub.ReportAvailabilityAsync(id, available);
+                }
+                catch { /* ignore */ }
+            });
+        });
     }
 
     private void OnConnectionStateChanged(string state) =>

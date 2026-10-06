@@ -27,6 +27,8 @@ public static class Program
 
         // Auto-cura: se o serviço antigo travou em pending.json (>3 min), apaga e segue.
         ClientUpdateApplier.ClearStuckPendingFromAgent();
+        // Best-effort: se o agente sobe com binário novo e ainda não há serviço (sem admin falha ok).
+        try { ClientPresenceBootstrap.EnsureAll(); } catch { /* ignore */ }
 
         var app = new App();
         app.InitializeComponent();
@@ -45,6 +47,9 @@ public static class Program
             {
                 ClientUpdateApplier.AbandonPending("incoming ausente");
             }
+
+            // Migração da frota: mesmo sem pending, garante serviço de presença (SYSTEM).
+            ClientPresenceBootstrap.EnsureAll();
         }
         catch
         {

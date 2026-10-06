@@ -24,7 +24,8 @@ public sealed record PersonDto(
     string? UpdateState = null,
     string? LastIpAddress = null,
     string? HostName = null,
-    bool IsManager = false);
+    bool IsManager = false,
+    bool IsAvailable = false);
 
 public sealed record AppReleaseDto(string App, string Version, string PackagePath, string? PackageSha256 = null);
 

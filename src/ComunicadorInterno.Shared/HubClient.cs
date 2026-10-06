@@ -7,10 +7,12 @@ public sealed class HubClient : IAsyncDisposable
 {
     private HubConnection? _hub;
     private string? _appVersion;
+    private bool _available = true;
 
     public PersonDto? Me { get; private set; }
     public string? ServerUrl { get; private set; }
     public bool IsConnected => _hub?.State == HubConnectionState.Connected;
+    public bool LastAvailable => _available;
 
     public event Action<CallEventDto>? IncomingCall;
     public event Action<CallStatusDto>? CallStatusChanged;
@@ -56,7 +58,7 @@ public sealed class HubClient : IAsyncDisposable
         {
             ConnectionStateChanged?.Invoke("conectado");
             if (Me is not null)
-                await JoinAsync(Me.Id, _appVersion);
+                await JoinAsync(Me.Id, _appVersion, _available);
         };
         _hub.Closed += _ =>
         {
@@ -68,15 +70,26 @@ public sealed class HubClient : IAsyncDisposable
         ConnectionStateChanged?.Invoke("conectado");
     }
 
-    public async Task<PersonDto> RegisterAsync(RegisterPersonRequest request, string? appVersion = null, CancellationToken ct = default)
+    public Task<PersonDto> RegisterAsync(
+        RegisterPersonRequest request,
+        string? appVersion = null,
+        CancellationToken ct = default) =>
+        RegisterAsync(request, appVersion, available: true, ct);
+
+    public async Task<PersonDto> RegisterAsync(
+        RegisterPersonRequest request,
+        string? appVersion,
+        bool available,
+        CancellationToken ct = default)
     {
         EnsureHub();
         _appVersion = appVersion ?? AppVersion.Current;
+        _available = available;
         Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
         // RegisterPerson já deixa online + envia snapshot. Join só reforça versão (não pode falhar o login).
         try
         {
-            await JoinAsync(Me.Id, _appVersion, ct);
+            await JoinAsync(Me.Id, _appVersion, available, ct);
         }
         catch
         {
@@ -86,24 +99,40 @@ public sealed class HubClient : IAsyncDisposable
         return Me;
     }
 
-    public async Task JoinAsync(int personId, string? appVersion = null, CancellationToken ct = default)
+    public Task JoinAsync(int personId, string? appVersion = null, CancellationToken ct = default) =>
+        JoinAsync(personId, appVersion, available: true, ct);
+
+    public async Task JoinAsync(
+        int personId,
+        string? appVersion,
+        bool available,
+        CancellationToken ct = default)
     {
         EnsureHub();
         _appVersion = appVersion ?? _appVersion ?? AppVersion.Current;
+        _available = available;
         try
         {
-            await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
+            await _hub!.InvokeAsync("Join", personId, _appVersion, available, cancellationToken: ct);
         }
         catch (Exception first)
         {
             try
             {
-                // Servidor bem antigo: só personId
-                await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+                // Servidor intermediário: personId + appVersion
+                await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
             }
             catch
             {
-                throw first;
+                try
+                {
+                    // Servidor bem antigo: só personId
+                    await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+                }
+                catch
+                {
+                    throw first;
+                }
             }
         }
 
@@ -111,11 +140,27 @@ public sealed class HubClient : IAsyncDisposable
         {
             Me = new PersonDto(personId, Me?.FullName ?? "", Me?.MachineId ?? "", Me?.SectorId ?? 0,
                 Me?.SectorName ?? "", Me?.IsAdmin ?? false, true, _appVersion, Me?.UpdateState,
-                Me?.LastIpAddress, Me?.HostName);
+                Me?.LastIpAddress, Me?.HostName, Me?.IsManager ?? false, available);
         }
         else
         {
-            Me = Me with { AppVersion = _appVersion, IsOnline = true };
+            Me = Me with { AppVersion = _appVersion, IsOnline = true, IsAvailable = available };
+        }
+    }
+
+    public async Task ReportAvailabilityAsync(int personId, bool available, CancellationToken ct = default)
+    {
+        EnsureHub();
+        _available = available;
+        if (Me is not null && Me.Id == personId)
+            Me = Me with { IsAvailable = available };
+        try
+        {
+            await _hub!.InvokeAsync("ReportAvailability", personId, available, cancellationToken: ct);
+        }
+        catch
+        {
+            // servidor antigo sem o método
         }
     }
 

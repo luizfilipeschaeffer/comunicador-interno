@@ -108,7 +108,7 @@ public class CallsHub(
         await db.SaveChangesAsync();
         await db.Entry(person).Reference(p => p.Sector).LoadAsync();
 
-        presence.SetOnline(person.Id, Context.ConnectionId);
+        presence.SetOnline(person.Id, Context.ConnectionId, available: true);
         if (!request.AsAdmin)
             presence.SetUpdateState(person.Id, "ok");
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(person.Id));
@@ -156,7 +156,7 @@ public class CallsHub(
         return person;
     }
 
-    public async Task Join(int personId, string? appVersion = null)
+    public async Task Join(int personId, string? appVersion = null, bool available = true)
     {
         var person = await db.People.Include(p => p.Sector)
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
@@ -169,7 +169,9 @@ public class CallsHub(
             await db.SaveChangesAsync();
         }
 
-        presence.SetOnline(personId, Context.ConnectionId);
+        // Admin sempre "available" na UI; client: serviço manda false, agente manda estado da sessão
+        var effectiveAvailable = person.Sector.IsAdmin || available;
+        presence.SetOnline(personId, Context.ConnectionId, effectiveAvailable);
         if (!string.IsNullOrWhiteSpace(appVersion))
             presence.SetAppVersion(personId, appVersion);
         if (!person.Sector.IsAdmin)
@@ -186,6 +188,24 @@ public class CallsHub(
 
         // Update automático do client NÃO roda no Join — só às 12:30 no agente
         // ou via PushClientUpdate (manual no Admin).
+    }
+
+    public async Task ReportAvailability(int personId, bool available)
+    {
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive);
+        if (person is null)
+            return;
+
+        if (person.Sector.IsAdmin)
+            available = true;
+
+        presence.SetAvailability(Context.ConnectionId, available);
+        if (!presence.IsOnline(personId))
+            return;
+
+        var dto = ToDto(person, true);
+        await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
     }
 
     /// <summary>Admin força update nos clients conectados (fora da janela automática).</summary>
@@ -411,8 +431,6 @@ public class CallsHub(
             responses,
             call.SentAt);
 
-        await Clients.Group(GroupFor(to.Id)).SendAsync(HubEvents.IncomingCall, evt);
-
         var status = new CallStatusDto(call.Id, to.Id, "sent", null, null, null, call.SentAt, title);
         await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, status);
 
@@ -420,6 +438,16 @@ public class CallsHub(
         {
             var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null, null, call.SentAt, title);
             await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, offline);
+        }
+        else if (!presence.IsAvailable(to.Id))
+        {
+            var unavailable = new CallStatusDto(
+                call.Id, to.Id, "unavailable", null, null, null, call.SentAt, title);
+            await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, unavailable);
+        }
+        else
+        {
+            await Clients.Group(GroupFor(to.Id)).SendAsync(HubEvents.IncomingCall, evt);
         }
 
         // Escalação só para colaboradores (não ADM)
@@ -684,8 +712,21 @@ public class CallsHub(
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var personId = presence.SetOffline(Context.ConnectionId);
-        if (personId is int id && !presence.IsOnline(id))
-            await Clients.Others.SendAsync(HubEvents.PresenceChanged, id, false);
+        if (personId is int id)
+        {
+            if (!presence.IsOnline(id))
+            {
+                await Clients.Others.SendAsync(HubEvents.PresenceChanged, id, false);
+            }
+            else
+            {
+                // Ainda online (ex.: serviço ficou) — atualiza disponibilidade
+                var person = await db.People.Include(p => p.Sector)
+                    .FirstOrDefaultAsync(p => p.Id == id);
+                if (person is not null)
+                    await Clients.Others.SendAsync(HubEvents.PersonUpserted, ToDto(person, true));
+            }
+        }
         await base.OnDisconnectedAsync(exception);
     }
 
@@ -703,9 +744,11 @@ public class CallsHub(
         var updateState = p.ClientUninstalled
             ? "uninstalled"
             : presence.GetUpdateState(p.Id);
+        var effectivelyOnline = online && !p.ClientUninstalled;
         return new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector?.Name ?? "", p.Sector?.IsAdmin ?? false,
-            online && !p.ClientUninstalled, presence.GetAppVersion(p.Id), updateState,
-            p.LastIpAddress, p.HostName, p.IsManager);
+            effectivelyOnline, presence.GetAppVersion(p.Id), updateState,
+            p.LastIpAddress, p.HostName, p.IsManager,
+            effectivelyOnline && presence.IsAvailable(p.Id));
     }
 
     private static string GroupFor(int personId) => $"person:{personId}";

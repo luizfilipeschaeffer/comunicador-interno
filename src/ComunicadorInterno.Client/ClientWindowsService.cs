@@ -12,6 +12,7 @@ internal sealed class ClientWindowsService : ServiceBase
     private int _agentPid;
     private int _pendingApplyFailures;
     private EventWaitHandle? _stopEvent;
+    private ServicePresenceLoop? _presence;
 
     public ClientWindowsService()
     {
@@ -73,6 +74,14 @@ internal sealed class ClientWindowsService : ServiceBase
                 ClientServiceConstants.StopEventName);
         }
 
+        // Presença Hub no boot (Online · indisponível antes do logon)
+        try
+        {
+            _presence = new ServicePresenceLoop();
+            _presence.Start();
+        }
+        catch { /* best-effort */ }
+
         _watchdog = new Thread(WatchdogLoop)
         {
             IsBackground = true,
@@ -89,6 +98,8 @@ internal sealed class ClientWindowsService : ServiceBase
     {
         _stopping = true;
         try { _stopEvent?.Set(); } catch { /* ignore */ }
+        try { _presence?.Dispose(); } catch { /* ignore */ }
+        _presence = null;
         KillTrackedAgent();
         if (_watchdog is { IsAlive: true } && !_watchdog.Join(5000))
         {
@@ -121,7 +132,8 @@ internal sealed class ClientWindowsService : ServiceBase
                     if (ClientUpdateApplier.TryApplyPending())
                     {
                         _pendingApplyFailures = 0;
-                        // Binário novo no disco: reinicia o agente para carregar a versão nova
+                        // Binário novo: migra serviço/identidade e reinicia o agente
+                        try { ClientPresenceBootstrap.EnsureAll(exe); } catch { /* ignore */ }
                         KillTrackedAgent();
                         SessionProcessLauncher.KillAgents(exe);
                     }

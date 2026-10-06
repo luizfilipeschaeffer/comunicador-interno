@@ -7,15 +7,17 @@ public sealed class PresenceTracker
     // personId -> connection ids
     private readonly ConcurrentDictionary<int, HashSet<string>> _online = new();
     private readonly ConcurrentDictionary<string, int> _connectionPerson = new();
+    private readonly ConcurrentDictionary<string, bool> _connectionAvailable = new();
     private readonly ConcurrentDictionary<int, string> _appVersions = new();
     private readonly ConcurrentDictionary<int, (string State, DateTimeOffset Since)> _updateStates = new();
 
     // Se "updating" ficou órfão (agente morreu), some rápido do Admin — evita oscilar com Online
     private static readonly TimeSpan UpdatingExpire = TimeSpan.FromMinutes(2);
 
-    public void SetOnline(int personId, string connectionId)
+    public void SetOnline(int personId, string connectionId, bool available = true)
     {
         _connectionPerson[connectionId] = personId;
+        _connectionAvailable[connectionId] = available;
         _online.AddOrUpdate(
             personId,
             _ => [connectionId],
@@ -29,8 +31,16 @@ public sealed class PresenceTracker
             _updateStates.TryRemove(personId, out _);
     }
 
+    public void SetAvailability(string connectionId, bool available)
+    {
+        if (!_connectionPerson.ContainsKey(connectionId))
+            return;
+        _connectionAvailable[connectionId] = available;
+    }
+
     public int? SetOffline(string connectionId)
     {
+        _connectionAvailable.TryRemove(connectionId, out _);
         if (!_connectionPerson.TryRemove(connectionId, out var personId))
             return null;
 
@@ -50,6 +60,22 @@ public sealed class PresenceTracker
     public bool IsOnline(int personId) =>
         _online.TryGetValue(personId, out var set) && set.Count > 0;
 
+    public bool IsAvailable(int personId)
+    {
+        if (!_online.TryGetValue(personId, out var set))
+            return false;
+        lock (set)
+        {
+            foreach (var connectionId in set)
+            {
+                if (_connectionAvailable.TryGetValue(connectionId, out var available) && available)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     public void SetAppVersion(int personId, string? version)
     {
         if (string.IsNullOrWhiteSpace(version))
@@ -68,7 +94,10 @@ public sealed class PresenceTracker
         lock (set)
         {
             foreach (var connectionId in set)
+            {
                 _connectionPerson.TryRemove(connectionId, out _);
+                _connectionAvailable.TryRemove(connectionId, out _);
+            }
             set.Clear();
         }
     }

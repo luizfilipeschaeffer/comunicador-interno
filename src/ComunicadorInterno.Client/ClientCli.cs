@@ -199,8 +199,9 @@ internal static class ClientCli
 
         ClientServiceConstants.MarkInstalled();
 
-        // Um único processo (--agent). Remove serviço legado que duplicava no Gerenciador de Tarefas.
-        RemoveWindowsServiceBestEffort();
+        // Serviço = presença no boot (Online · indisponível). Agente WPF sobe no logon.
+        ClientPresenceBootstrap.EnsureService(ClientServiceConstants.InstalledExePath);
+        ClientPresenceBootstrap.StartService();
         AutostartHelper.SetEnabled(ClientServiceConstants.LegacyTaskName,
             ClientServiceConstants.InstalledExePath, enabled: false);
         AutostartHelper.SetEnabled(
@@ -213,11 +214,20 @@ internal static class ClientCli
         ClientApplyTask.Ensure(ClientServiceConstants.InstalledExePath);
         ClientUpdateCheckTask.Ensure(ClientServiceConstants.InstalledExePath);
         ClientServiceConstants.EnsureMachinePath();
+        // Espelha seed → ProgramData identity para o serviço registrar no Hub
+        try { ClientPresenceBootstrap.MirrorIdentityFromRoaming(); } catch { /* best-effort */ }
+        try
+        {
+            var machineId = MachineIdentityStore.Load();
+            MachineIdentityStore.Save(machineId);
+        }
+        catch { /* best-effort */ }
         EnsureAgentRunning(ClientServiceConstants.InstalledExePath);
         DesktopShortcut.Ensure("Comunicador Interno", ClientServiceConstants.InstalledExePath);
 
         Thread.Sleep(1500);
         var agentUp = SessionProcessLauncher.IsAgentRunning(ClientServiceConstants.InstalledExePath);
+        var (_, svcRunning, _, _) = ProbeService(ClientServiceConstants.InstalledExePath);
 
         Ok(
             reinstall ? "Cliente reinstalado com sucesso" : "Agente cliente instalado com sucesso",
@@ -228,19 +238,26 @@ internal static class ClientCli
             "PATH: " + ClientServiceConstants.InstallDir + " (máquina)",
             "Identidade: " + name.Trim() + " / " + sector.Trim() + (isManager ? " (gestor)" : "")
                 + (reinstall && captured is not null ? " (preservada)" : ""),
+            svcRunning
+                ? "Serviço em execução: PC online no Admin mesmo antes do logon."
+                : "Serviço instalado — inicia no próximo boot.",
             agentUp
-                ? "Agente em execução (1 processo): detecta o servidor e aparece online no Admin."
-                : "No próximo logon o agente sobe sozinho, detecta o servidor e fica online.",
-            "Sobe no logon e keep-alive via tarefa agendada.",
+                ? "Agente em execução na sessão: disponível para avisos."
+                : "No próximo logon o agente sobe sozinho e fica disponível.",
             "CLI: abra um novo terminal e use ComunicadorInterno.Client.exe --status|--stop|--uninstall …");
         return 0;
     }
 
-    /// <summary>Para agentes (e serviço legado) para liberar o .exe em ProgramData.</summary>
+    /// <summary>Para agentes (e serviço) para liberar o .exe em ProgramData.</summary>
     private static void StopInstalledInstance()
     {
         try { SignalStopEvent(); } catch { /* ignore */ }
-        try { RemoveWindowsServiceBestEffort(); } catch { /* ignore */ }
+        try
+        {
+            ClientServiceConstants.ArmCliStop();
+            StopService();
+        }
+        catch { /* ignore */ }
         SessionProcessLauncher.KillAllByName(ClientServiceConstants.InstalledExePath);
         Thread.Sleep(500);
         SessionProcessLauncher.KillAllByName(ClientServiceConstants.InstalledExePath);
@@ -540,12 +557,13 @@ internal static class ClientCli
         RequireAdmin();
         RequireServiceControlKey(key);
         try { SignalStopEvent(); } catch { /* ignore */ }
+        try { ClientServiceConstants.ArmCliStop(); StopService(); } catch { /* ignore */ }
         SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
         Thread.Sleep(400);
         SessionProcessLauncher.KillAgents(ClientServiceConstants.InstalledExePath);
         Ok("Agente cliente parado",
-            "Processo do agente encerrado.",
-            "O colaborador não receberá avisos até --start (ou próximo keep-alive/logon).");
+            "Serviço e processo do agente encerrados.",
+            "O colaborador não receberá avisos até --start (ou próximo boot/logon).");
         return 0;
     }
 
@@ -553,11 +571,13 @@ internal static class ClientCli
     {
         RequireAdmin();
         RequireKey(key);
+        ClientPresenceBootstrap.EnsureService(ClientServiceConstants.InstalledExePath);
+        ClientPresenceBootstrap.StartService();
         EnsureAgentRunning(ClientServiceConstants.InstalledExePath);
         Ok("Agente cliente iniciado",
             SessionProcessLauncher.IsAgentRunning(ClientServiceConstants.InstalledExePath)
                 ? "Agente em execução na sessão do usuário."
-                : "Sem sessão interativa — o agente sobe no próximo logon.");
+                : "Sem sessão interativa — serviço online (indisponível); agente sobe no próximo logon.");
         return 0;
     }
 
@@ -569,14 +589,13 @@ internal static class ClientCli
         var taskOk = ScheduledTaskExists(ClientServiceConstants.LegacyTaskName);
         var (svcExists, svcRunning, _, _) = ProbeService(exe);
         Ok("Status do agente cliente",
-            "Agente:  " + (agentUp ? "em execução (1 processo)" : "parado"),
+            "Agente:  " + (agentUp ? "em execução (disponível se sessão aberta)" : "parado"),
+            "Serviço: " + (svcExists
+                ? (svcRunning ? "rodando (presença no boot)" : "parado")
+                : "ausente"),
             "Tarefa:  " + (taskOk ? ClientServiceConstants.LegacyTaskName : "ausente"),
             "Exe:     " + exe,
-            "Existe:  " + File.Exists(exe),
-            svcExists
-                ? "Aviso: serviço legado ainda instalado (" + (svcRunning ? "rodando" : "parado")
-                  + ") — use --fix para remover e ficar com 1 processo."
-                : "Serviço legado: ausente (ok)");
+            "Existe:  " + File.Exists(exe));
         return 0;
     }
 
@@ -667,12 +686,11 @@ internal static class ClientCli
             : new("Update pendente", false, "pending.json travado"));
 
         var (svcExists, svcRunning, _, _) = ProbeService(exe);
-        // Serviço legado (--service) = 2º processo no Task Manager — deve ser removido
-        list.Add(!svcExists
-            ? new("Serviço legado", true, "ausente (1 processo)")
-            : new("Serviço legado", false,
-                ClientServiceConstants.ServiceName + (svcRunning ? " ainda rodando" : " instalado")
-                + " — remover com --fix"));
+        list.Add(svcExists && svcRunning
+            ? new("Serviço", true, ClientServiceConstants.ServiceName + " rodando (presença no boot)")
+            : svcExists
+                ? new("Serviço", false, ClientServiceConstants.ServiceName + " parado")
+                : new("Serviço", false, "ausente — use --fix"));
 
         list.Add(ScheduledTaskExists(ClientServiceConstants.LegacyTaskName)
             ? new("Tarefa de logon", true, ClientServiceConstants.LegacyTaskName)
@@ -764,8 +782,9 @@ internal static class ClientCli
         ClientUpdateCheckTask.Ensure(installed);
         actions.Add("Tarefa de update periódico garantida");
 
-        RemoveWindowsServiceBestEffort();
-        actions.Add("Serviço legado removido (1 processo)");
+        ClientPresenceBootstrap.EnsureService(installed);
+        ClientPresenceBootstrap.StartService();
+        actions.Add("Serviço de presença instalado/iniciado");
 
         DesktopShortcut.Ensure("Comunicador Interno", installed);
         actions.Add("Atalho da área de trabalho");
@@ -775,6 +794,16 @@ internal static class ClientCli
             var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true, IsManager = isManager };
             File.WriteAllText(ClientServiceConstants.SeedIdentityPath,
                 JsonSerializer.Serialize(seed, JsonOptions));
+            try
+            {
+                var mid = MachineIdentityStore.Load();
+                mid.FullName = name.Trim();
+                mid.SectorName = sector.Trim();
+                mid.IsManager = isManager;
+                mid.PendingReassociate = true;
+                MachineIdentityStore.Save(mid);
+            }
+            catch { /* best-effort */ }
             actions.Add("Identidade seed: " + name.Trim() + " / " + sector.Trim()
                         + (isManager ? " (gestor)" : ""));
         }
@@ -963,36 +992,6 @@ internal static class ClientCli
             });
         }
         catch { /* keep-alive da tarefa sobe depois */ }
-    }
-
-    /// <summary>Remove o Windows Service legado (--service) para ficar só o processo --agent.</summary>
-    private static void RemoveWindowsServiceBestEffort()
-    {
-        try
-        {
-            ClientServiceConstants.ArmCliStop();
-            SignalStopEvent();
-            StopService();
-        }
-        catch { /* ignore */ }
-
-        try { DeleteService(); } catch { /* ignore */ }
-    }
-
-    private static void StartService()
-    {
-        try
-        {
-            using var sc = new ServiceController(ClientServiceConstants.ServiceName);
-            if (sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)
-                return;
-            sc.Start();
-            sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
-        }
-        catch (InvalidOperationException)
-        {
-            // serviço ausente — ok no modelo só-agente
-        }
     }
 
     private static void StopService()
