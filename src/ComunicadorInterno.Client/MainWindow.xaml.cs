@@ -18,7 +18,6 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _tray;
     private bool _serviceStopRequested;
     private CancellationTokenSource? _connectCts;
-    private CancellationTokenSource? _updaterCts;
     private int _connectLoopRunning;
 
     public MainWindow()
@@ -53,8 +52,7 @@ public partial class MainWindow : Window
         _hub.PersonUpserted += OnPersonUpserted;
         _updater = new ClientSilentUpdater(_hub, () => _identity.PersonId);
         _hub.UpdateAvailable += _updater.OnUpdateAvailable;
-        _updaterCts = new CancellationTokenSource();
-        _updater.StartDailySchedule(_updaterCts.Token);
+        // Update periódico = processo separado (--check-update via tarefa). Aqui só força via hub.
 
         Loaded += async (_, _) => await BootstrapAsync();
     }
@@ -396,7 +394,6 @@ public partial class MainWindow : Window
 
     protected override async void OnClosed(EventArgs e)
     {
-        _updaterCts?.Cancel();
         _connectCts?.Cancel();
         _discovery.Dispose();
         if (_tray is not null)

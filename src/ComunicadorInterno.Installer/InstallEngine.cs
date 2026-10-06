@@ -285,6 +285,9 @@ internal static class InstallEngine
             "ComunicadorInterno", folder));
     }
 
+    public static bool IsProcessRunning(string processName) =>
+        Process.GetProcessesByName(processName).Any(p => p.Id != Environment.ProcessId);
+
     public static void KillByProcessName(string processName)
     {
         foreach (var p in Process.GetProcessesByName(processName))
@@ -425,6 +428,50 @@ internal static class InstallEngine
                 return false;
             }
 
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>UNC + --quiet --update: copia local e relauncha sem UI / sem UAC se possível.</summary>
+    public static bool TryRelaunchQuietUpdateFromLocalIfNeeded(string[] args, out string? error)
+    {
+        error = null;
+        try
+        {
+            var self = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(self) || !File.Exists(self))
+                return false;
+
+            var full = Path.GetFullPath(self);
+            if (!full.StartsWith(@"\\", StringComparison.Ordinal))
+                return false;
+
+            // Preferência: ProgramData (SYSTEM/Admin)
+            var programDataDir = ArpRegistration.InstallerDir;
+            Directory.CreateDirectory(programDataDir);
+            var localExe = Path.Combine(programDataDir, "Install.exe");
+            File.Copy(self, localExe, overwrite: true);
+
+            var forwarded = string.Join(" ",
+                args.Where(a => !string.Equals(a, "--local", StringComparison.OrdinalIgnoreCase))
+                    .Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
+            if (!forwarded.Contains("--local", StringComparison.OrdinalIgnoreCase))
+                forwarded = (forwarded + " --local").Trim();
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = localExe,
+                Arguments = forwarded,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = programDataDir
+            });
             return true;
         }
         catch (Exception ex)

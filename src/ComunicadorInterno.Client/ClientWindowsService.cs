@@ -52,7 +52,8 @@ internal sealed class ClientWindowsService : ServiceBase
             ? ClientServiceConstants.InstalledExePath
             : (Environment.ProcessPath ?? ClientServiceConstants.InstalledExePath);
         ClientApplyTask.Ensure(exe);
-        // Atualiza tarefa de logon+keep-alive (5 min) sem precisar reinstalar
+        ClientUpdateCheckTask.Ensure(exe);
+        // Atualiza tarefa de logon+keep-alive sem precisar reinstalar
         try
         {
             ComunicadorInterno.Shared.AutostartHelper.SetEnabled(

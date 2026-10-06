@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using System.IO;
+using ComunicadorInterno.Shared;
+
+namespace ComunicadorInterno.Installer;
+
+/// <summary>
+/// Update silencioso via CLI: Install.exe --quiet --update --app client|admin|admin-simple|all
+/// Sem janela WPF — só substitui binários dos componentes já instalados.
+/// </summary>
+internal static class QuietUpdateRunner
+{
+    public static bool IsQuietUpdate(string[] args) =>
+        HasFlag(args, "--quiet") && (HasFlag(args, "--update") || HasFlag(args, "update"));
+
+    public static int Run(string[] args)
+    {
+        try
+        {
+            var apps = ParseApps(args);
+            var did = false;
+
+            if (!DotNetRuntime.IsInstalled())
+            {
+                try
+                {
+                    DotNetRuntime.InstallAsync(progress: null).GetAwaiter().GetResult();
+                }
+                catch { /* segue — apps FDD podem falhar depois */ }
+            }
+
+            if (Wants(apps, "client") && InstallEngine.IsClientInstalled())
+            {
+                if (UpdateClientIfNeeded())
+                    did = true;
+            }
+
+            if (Wants(apps, "admin") && InstallEngine.IsAdminInstalled())
+            {
+                if (UpdateDesktopIfNeeded("Admin", InstallEngine.AdminExeName,
+                        "Comunicador Interno — Admin", InstallEngine.ExtractAdmin))
+                    did = true;
+            }
+
+            if (Wants(apps, "admin-simple") && InstallEngine.IsAdminSimpleInstalled())
+            {
+                if (UpdateDesktopIfNeeded("AdminSimple", InstallEngine.AdminSimpleExeName,
+                        "Comunicador Interno — Admin Simples", InstallEngine.ExtractAdminSimple))
+                    did = true;
+            }
+
+            if (did)
+            {
+                try { ArpRegistration.Register(); } catch { /* ignore */ }
+            }
+
+            return 0;
+        }
+        catch
+        {
+            return 1;
+        }
+    }
+
+    private static bool UpdateClientIfNeeded()
+    {
+        var extracted = InstallEngine.ExtractClient();
+        if (!PayloadDiffers(InstallEngine.InstalledClientExePath, extracted))
+            return false;
+
+        InstallEngine.KillByProcessName("ComunicadorInterno.Client");
+        Thread.Sleep(600);
+
+        Directory.CreateDirectory(InstallEngine.InstallDir);
+        File.Copy(extracted, InstallEngine.InstalledClientExePath, overwrite: true);
+
+        AutostartHelper.SetEnabled("ComunicadorInternoClient",
+            InstallEngine.InstalledClientExePath, enabled: false);
+        AutostartHelper.SetEnabled("ComunicadorInternoClient",
+            InstallEngine.InstalledClientExePath, arguments: "--agent", enabled: true);
+
+        try { InstallEngine.EnsureClientOnMachinePath(); } catch { /* ignore */ }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = InstallEngine.InstalledClientExePath,
+            Arguments = "--agent",
+            UseShellExecute = true,
+            WorkingDirectory = InstallEngine.InstallDir
+        });
+        return true;
+    }
+
+    private static bool UpdateDesktopIfNeeded(
+        string folder, string exeName, string shortcutName, Func<string> extract)
+    {
+        var extracted = extract();
+        var destDir = AppSelfInstall.UserInstallDir(folder);
+        var dest = Path.Combine(destDir, exeName);
+        if (!PayloadDiffers(dest, extracted))
+            return false;
+
+        var processName = Path.GetFileNameWithoutExtension(exeName);
+        // Só relança se já estava aberto (ex.: Buscar atualização). Fechado = só troca o binário.
+        var wasRunning = InstallEngine.IsProcessRunning(processName);
+
+        Directory.CreateDirectory(destDir);
+        InstallEngine.KillByProcessName(processName);
+        Thread.Sleep(600);
+
+        File.Copy(extracted, dest, overwrite: true);
+        DesktopShortcut.Ensure(shortcutName, dest);
+        if (wasRunning)
+            InstallEngine.LaunchExe(dest);
+        return true;
+    }
+
+    private static bool PayloadDiffers(string installed, string payload)
+    {
+        if (!File.Exists(installed)) return true;
+        try
+        {
+            return !string.Equals(
+                FileSha256.ComputeFile(installed),
+                FileSha256.ComputeFile(payload),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static HashSet<string> ParseApps(string[] args)
+    {
+        var raw = GetArg(args, "--app") ?? GetArg(args, "-a") ?? "all";
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var p = part.ToLowerInvariant();
+            if (p is "all" or "*")
+            {
+                set.Add("client");
+                set.Add("admin");
+                set.Add("admin-simple");
+                return set;
+            }
+            if (p is "client" or "admin" or "admin-simple" or "adminsimple")
+                set.Add(p == "adminsimple" ? "admin-simple" : p);
+        }
+        if (set.Count == 0)
+        {
+            set.Add("client");
+            set.Add("admin");
+            set.Add("admin-simple");
+        }
+        return set;
+    }
+
+    private static bool Wants(HashSet<string> apps, string name) => apps.Contains(name);
+
+    private static bool HasFlag(string[] args, string name) =>
+        args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+
+    private static string? GetArg(string[] args, string name)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
+    }
+}

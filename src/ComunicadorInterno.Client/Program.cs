@@ -15,6 +15,10 @@ public static class Program
         if (HasFlag(args, "--apply-pending") || HasFlag(args, "apply-pending"))
             return RunApplyPending();
 
+        if (HasFlag(args, "--check-update") || HasFlag(args, "check-update")
+            || HasFlag(args, "--update") || HasFlag(args, "update"))
+            return ClientUpdateWorker.Run(force: HasFlag(args, "--force") || HasFlag(args, "-f"));
+
         if (HasFlag(args, "--service") || HasFlag(args, "service"))
         {
             ServiceBase.Run(new ClientWindowsService());

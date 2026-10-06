@@ -298,6 +298,30 @@ public partial class MainWindow : Window
         return true;
     }
 
+    /// <summary>Admin / Admin Simples em execução travam a cópia do exe — pede para fechar.</summary>
+    private bool EnsureAdminAppsClosedForInstall()
+    {
+        var open = new List<string>();
+        if (AdminCheck.IsChecked == true
+            && InstallEngine.IsProcessRunning("ComunicadorInterno.Admin"))
+            open.Add("Admin");
+        if (AdminSimpleCheck.IsChecked == true
+            && InstallEngine.IsProcessRunning("ComunicadorInterno.AdminSimple"))
+            open.Add("Admin Simples");
+        if (open.Count == 0)
+            return true;
+
+        var names = open.Count == 1
+            ? "o " + open[0]
+            : "o " + open[0] + " e o " + open[1];
+        MessageBox.Show(
+            $"Feche {names} para continuar a instalação.",
+            Title,
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
+        return false;
+    }
+
     private bool ValidateClientFields()
     {
         if (SectorCombo.SelectedItem is not string)
@@ -325,6 +349,9 @@ public partial class MainWindow : Window
             MessageBox.Show("Admin token inválido.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+
+        if (!EnsureAdminAppsClosedForInstall())
+            return;
 
         _busy = true;
         _installOk = true;

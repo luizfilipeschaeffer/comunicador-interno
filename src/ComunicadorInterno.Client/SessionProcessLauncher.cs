@@ -54,6 +54,10 @@ internal static class SessionProcessLauncher
             try
             {
                 if (p.Id == Environment.ProcessId) continue;
+                // Serviço Windows (--service) roda em Session 0 — não conta como agente
+                if (ProcessIdToSessionId((uint)p.Id, out var sessionId) && sessionId == 0)
+                    continue;
+
                 string? path = null;
                 try { path = p.MainModule?.FileName; } catch { /* ignore */ }
 
@@ -88,6 +92,9 @@ internal static class SessionProcessLauncher
             try
             {
                 if (p.Id == Environment.ProcessId) continue;
+                if (ProcessIdToSessionId((uint)p.Id, out var sessionId) && sessionId == 0)
+                    continue;
+
                 string? path = null;
                 try { path = p.MainModule?.FileName; } catch { /* ignore */ }
 
@@ -292,6 +299,9 @@ internal static class SessionProcessLauncher
 
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool ProcessIdToSessionId(uint dwProcessId, out uint pSessionId);
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
     private static extern int WTSEnumerateSessions(

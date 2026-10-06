@@ -25,6 +25,12 @@ internal static class ArpRegistration
 
         Directory.CreateDirectory(InstallerDir);
         File.Copy(self, UninstallExePath, overwrite: true);
+        // Mesmo binário como Install.exe — updates silenciosos (--quiet --update)
+        try
+        {
+            File.Copy(self, Path.Combine(InstallerDir, "Install.exe"), overwrite: true);
+        }
+        catch { /* ignore */ }
 
         var ver = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
         var version = ver.ToString(3);

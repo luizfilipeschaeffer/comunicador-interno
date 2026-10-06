@@ -367,6 +367,22 @@ public partial class MainWindow : Window
         return null;
     }
 
+    private async void ForceClientUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var card = CardFromMenuItem(sender);
+        if (card is null || _identity.PersonId is not int adminId)
+            return;
+        if (card.IsAdmin || !card.IsOnline)
+            return;
+
+        try
+        {
+            await _hub.PushClientUpdateToPersonAsync(card.Id, adminId);
+            card.Update(card.ToDto() with { UpdateState = "updating", IsOnline = true });
+        }
+        catch { /* silencioso */ }
+    }
+
     private void ToggleFavorite_Click(object sender, RoutedEventArgs e)
     {
         var card = CardFromMenuItem(sender);
@@ -444,30 +460,8 @@ public partial class MainWindow : Window
 
     private async Task CheckUpdateFromTrayAsync()
     {
-        try
-        {
-            if (!_hub.IsConnected)
-            {
-                var url = await ResolveServerUrlAsync();
-                if (url is null)
-                {
-                    System.Windows.MessageBox.Show(
-                        "Servidor não encontrado. Conecte-se antes de buscar atualização.",
-                        "Comunicador Interno â€” Admin Simples");
-                    return;
-                }
-
-                await _hub.ConnectAsync(url);
-            }
-
-            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: true);
-        }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                "Falha ao buscar atualização: " + HubError.Describe(ex),
-                "Comunicador Interno â€” Admin Simples");
-        }
+        try { await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: false); }
+        catch { /* silencioso */ }
     }
 
     private static Drawing.Icon LoadAppIcon()

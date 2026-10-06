@@ -4,8 +4,9 @@ using System.IO;
 namespace ComunicadorInterno.Shared;
 
 /// <summary>
-/// Task Scheduler: logon + a cada 5 min — sobe o agente sem interação do usuário.
+/// Task Scheduler: logon + a cada 1 min — sobe o agente sem interação do usuário.
 /// O intervalo curto também desbloqueia update travado (agente apaga pending.json ao iniciar).
+/// Um único processo (--agent); sem Windows Service.
 /// </summary>
 public static class AutostartHelper
 {
@@ -42,7 +43,7 @@ public static class AutostartHelper
                     </LogonTrigger>
                     <CalendarTrigger>
                       <Repetition>
-                        <Interval>PT5M</Interval>
+                        <Interval>PT1M</Interval>
                         <StopAtDurationEnd>false</StopAtDurationEnd>
                       </Repetition>
                       <StartBoundary>2020-01-01T00:00:00</StartBoundary>

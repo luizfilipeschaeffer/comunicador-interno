@@ -409,6 +409,22 @@ public partial class MainWindow : Window
         return null;
     }
 
+    private async void ForceClientUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var card = CardFromMenuItem(sender);
+        if (card is null || _identity.PersonId is not int adminId)
+            return;
+        if (card.IsAdmin || !card.IsOnline)
+            return;
+
+        try
+        {
+            await _hub.PushClientUpdateToPersonAsync(card.Id, adminId);
+            card.Update(card.ToDto() with { UpdateState = "updating", IsOnline = true });
+        }
+        catch { /* silencioso */ }
+    }
+
     private async void EditPersonName_Click(object sender, RoutedEventArgs e)
     {
         var card = CardFromMenuItem(sender);
@@ -753,76 +769,26 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (_identity.PersonId is not int adminId)
-            {
-                System.Windows.MessageBox.Show(
-                    "Conecte o Admin antes de forçar update dos clients.",
-                    "Comunicador Interno — Admin");
-                return;
-            }
-
+            if (_identity.PersonId is not int adminId) return;
             if (!_hub.IsConnected)
             {
                 var url = await ResolveServerUrlAsync();
-                if (url is null)
-                {
-                    System.Windows.MessageBox.Show(
-                        "Servidor não encontrado.",
-                        "Comunicador Interno — Admin");
-                    return;
-                }
+                if (url is null) return;
                 await _hub.ConnectAsync(url);
             }
-
-            var confirm = System.Windows.MessageBox.Show(
-                "Enviar update agora para todos os clients online?\n\n" +
-                "(O automático só roda às 12:30. Isto é o disparo manual.)",
-                "Comunicador Interno — Admin",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Question);
-            if (confirm != System.Windows.MessageBoxResult.Yes)
-                return;
-
             await _hub.PushClientUpdateAsync(adminId);
-            System.Windows.MessageBox.Show(
-                "Update enviado aos clients conectados.",
-                "Comunicador Interno — Admin");
         }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                "Falha ao atualizar clients: " + HubError.Describe(ex),
-                "Comunicador Interno — Admin");
-        }
+        catch { /* silencioso */ }
     }
 
     private async Task CheckUpdateFromTrayAsync()
     {
         try
         {
-            if (!_hub.IsConnected)
-            {
-                var url = await ResolveServerUrlAsync();
-                if (url is null)
-                {
-                    System.Windows.MessageBox.Show(
-                        "Servidor não encontrado. Abra o Admin e conecte-se antes de buscar atualização.",
-                        "Comunicador Interno — Admin");
-                    return;
-                }
-
-                await _hub.ConnectAsync(url);
-            }
-
-            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: true);
+            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: false);
             await RefreshVersionFooterAsync();
         }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                "Falha ao buscar atualização: " + HubError.Describe(ex),
-                "Comunicador Interno — Admin");
-        }
+        catch { /* silencioso */ }
     }
 
     private async Task RefreshVersionFooterAsync()

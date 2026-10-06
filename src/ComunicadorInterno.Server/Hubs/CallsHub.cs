@@ -188,7 +188,7 @@ public class CallsHub(
         // ou via PushClientUpdate (manual no Admin).
     }
 
-    /// <summary>Admin força update nos clients conectados (fora da janela 12:30).</summary>
+    /// <summary>Admin força update nos clients conectados (fora da janela automática).</summary>
     public async Task PushClientUpdate(int byAdminPersonId)
     {
         var admin = await db.People.Include(p => p.Sector)
@@ -203,8 +203,39 @@ public class CallsHub(
         if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
             throw new HubException("Nenhum release de client registrado no servidor.");
 
-        await Clients.Others.SendAsync(HubEvents.UpdateAvailable,
-            new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256));
+        var dto = new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256);
+        await Clients.Others.SendAsync(HubEvents.UpdateAvailable, dto);
+    }
+
+    /// <summary>Admin força update em um colaborador específico (menu do card).</summary>
+    public async Task PushClientUpdateToPerson(int targetPersonId, int byAdminPersonId)
+    {
+        var admin = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Administrador não encontrado.");
+
+        if (!admin.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode forçar update dos clients.");
+
+        var target = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == targetPersonId && p.IsActive)
+            ?? throw new HubException("Colaborador não encontrado.");
+
+        if (target.Sector.IsAdmin)
+            throw new HubException("Update forçado aplica-se apenas a clients.");
+
+        if (!presence.IsOnline(targetPersonId) || target.ClientUninstalled)
+            throw new HubException("Colaborador offline ou desinstalado — não é possível forçar update agora.");
+
+        var release = await db.AppReleases.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.App == "client");
+        if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
+            throw new HubException("Nenhum release de client registrado no servidor.");
+
+        var dto = new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256);
+        await Clients.Group(GroupFor(targetPersonId)).SendAsync(HubEvents.UpdateAvailable, dto);
+        presence.SetUpdateState(targetPersonId, "updating");
+        await Clients.Others.SendAsync(HubEvents.PersonUpserted, ToDto(target, online: true));
     }
 
     private static void ApplyHardware(Person person, string machineId, string mac, string? ip, string? hostName)
