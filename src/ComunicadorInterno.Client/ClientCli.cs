@@ -10,6 +10,8 @@ namespace ComunicadorInterno.Client;
 internal static class ClientCli
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static bool Quiet;
+    private static bool Force;
 
     public static bool TryHandle(string[] args, out int exitCode)
     {
@@ -23,12 +25,15 @@ internal static class ClientCli
             or "repair" or "fix"))
             return false;
 
+        Quiet = HasFlag(args, "--quiet") || HasFlag(args, "-q");
+        Force = HasFlag(args, "--force");
         EnsureConsole();
         mode = mode.TrimStart('-');
         var key = GetArg(args, "--key") ?? GetArg(args, "-k") ?? GetArg(args, "--token") ?? GetArg(args, "-t");
         var name = GetArg(args, "--name");
         var sector = GetArg(args, "--sector");
-        var gestor = ParseBoolArg(GetArg(args, "--gestor"));
+        var gestorRaw = GetArg(args, "--gestor");
+        bool? gestor = gestorRaw is null ? null : ParseBoolArg(gestorRaw);
 
         try
         {
@@ -40,7 +45,7 @@ internal static class ClientCli
                 "start" => Start(key),
                 "status" => Status(key),
                 // repair = alias histórico; fix = verificar instalação quebrada e corrigir
-                "repair" or "fix" => Fix(key, name, sector, gestor),
+                "repair" or "fix" => Fix(key, name, sector, gestor ?? false),
                 _ => 1
             };
         }
@@ -56,6 +61,15 @@ internal static class ClientCli
 
     private static void EnsureConsole()
     {
+        // Instalador (ou qualquer pai) redirecionou stdout — nunca abrir janela de console.
+        if (Console.IsOutputRedirected || Console.IsErrorRedirected)
+            return;
+
+        // --quiet sem console do pai: silencioso, sem AllocConsole (evita janela preta).
+        if (Quiet)
+            return;
+
+        // CLI interativo a partir do PowerShell/cmd: anexar ao console do pai.
         var attached = AttachConsole(ATTACH_PARENT_PROCESS);
         if (!attached)
             AllocConsole();
@@ -67,7 +81,6 @@ internal static class ClientCli
             Console.InputEncoding = utf8;
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true });
             Console.SetError(new StreamWriter(Console.OpenStandardError(), utf8) { AutoFlush = true });
-            // sincroniza com o console do PowerShell antes de escrever
             Console.WriteLine();
             Console.Out.Flush();
         }
@@ -82,8 +95,9 @@ internal static class ClientCli
             Console.Error.Flush();
         }
         catch { /* ignore */ }
-        // WinExe + AttachConsole: dá tempo do PS consumir a saída antes do próximo prompt
-        Thread.Sleep(250);
+        // Só atrasa quando a saída vai para o console do PowerShell (não para o instalador).
+        if (!Quiet && !Console.IsOutputRedirected)
+            Thread.Sleep(250);
     }
 
     private static void Ok(string title, params string[] lines)
@@ -96,6 +110,7 @@ internal static class ClientCli
             Console.WriteLine(line);
         Console.WriteLine();
         FlushConsole();
+        if (Quiet) return;
         try
         {
             System.Windows.MessageBox.Show(
@@ -114,6 +129,7 @@ internal static class ClientCli
         Console.Error.WriteLine(message);
         Console.Error.WriteLine();
         FlushConsole();
+        if (Quiet) return;
         try
         {
             System.Windows.MessageBox.Show(
@@ -133,11 +149,21 @@ internal static class ClientCli
     [DllImport("kernel32.dll")]
     private static extern bool AllocConsole();
 
-    private static int Install(string? key, string? name, string? sector, bool isManager)
+    private static int Install(string? key, string? name, string? sector, bool? gestor)
     {
         RequireAdmin();
         if (!ClientServiceConstants.ValidateKey(key))
             throw new InvalidOperationException("Token inválido.");
+
+        // Captura identidade antes de qualquer wipe (reinstall)
+        var captured = TryCaptureIdentity();
+        var reinstall = IsAnythingInstalled();
+
+        if (string.IsNullOrWhiteSpace(name) && captured is not null)
+            name = captured.Value.FullName;
+        if (string.IsNullOrWhiteSpace(sector) && captured is not null)
+            sector = captured.Value.SectorName;
+        var isManager = gestor ?? captured?.IsManager ?? false;
 
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(sector))
             throw new InvalidOperationException(
@@ -149,15 +175,23 @@ internal static class ClientCli
         var sourceExe = Environment.ProcessPath
             ?? throw new InvalidOperationException("Não foi possível localizar o executável atual.");
 
+        if (reinstall)
+        {
+            // Instalador normal: remove tudo e reinstala limpo, preservando nome/setor
+            WipeInstallation(scheduleDeferred: false);
+            Thread.Sleep(600);
+        }
+
         ClientServiceConstants.EnsureInstallDirAcl();
 
-        // Para o serviço/agente que seguram o .exe em ProgramData (reinstall)
-        StopInstalledInstance();
         if (!string.Equals(
                 Path.GetFullPath(sourceExe),
                 Path.GetFullPath(ClientServiceConstants.InstalledExePath),
                 StringComparison.OrdinalIgnoreCase))
             ClientUpdateApplier.ReplaceInstalledExe(sourceExe);
+        else if (!File.Exists(ClientServiceConstants.InstalledExePath))
+            throw new InvalidOperationException(
+                "Exe instalado ausente. Execute o install a partir do share.");
 
         var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true, IsManager = isManager };
         File.WriteAllText(ClientServiceConstants.SeedIdentityPath,
@@ -165,7 +199,6 @@ internal static class ClientCli
 
         ClientServiceConstants.MarkInstalled();
 
-        // Remove task antiga (se houver) e registra logon para qualquer usuário
         AutostartHelper.SetEnabled(ClientServiceConstants.LegacyTaskName,
             ClientServiceConstants.InstalledExePath, enabled: false);
         AutostartHelper.SetEnabled(
@@ -180,16 +213,19 @@ internal static class ClientCli
         StartService();
         DesktopShortcut.Ensure("Comunicador Interno", ClientServiceConstants.InstalledExePath);
 
-        // Aguarda o watchdog subir o agente e tentar discovery
         Thread.Sleep(2500);
         var agentUp = SessionProcessLauncher.FindActiveSessionId() is not null;
 
         Ok(
-            "Agente cliente instalado com sucesso",
+            reinstall ? "Cliente reinstalado com sucesso" : "Agente cliente instalado com sucesso",
+            reinstall
+                ? "Instalação anterior removida; instalação limpa aplicada."
+                : "Primeira instalação nesta máquina.",
             "Serviço: " + ClientServiceConstants.ServiceName + " (iniciado)",
             "Exe: " + ClientServiceConstants.InstalledExePath,
             "PATH: " + ClientServiceConstants.InstallDir + " (máquina)",
-            "Identidade: " + name.Trim() + " / " + sector.Trim() + (isManager ? " (gestor)" : ""),
+            "Identidade: " + name.Trim() + " / " + sector.Trim() + (isManager ? " (gestor)" : "")
+                + (reinstall && captured is not null ? " (preservada)" : ""),
             agentUp
                 ? "Agente em execução: vai detectar o servidor por broadcast e aparecer online no Admin."
                 : "No próximo logon o agente sobe sozinho, detecta o servidor e fica online.",
@@ -212,9 +248,61 @@ internal static class ClientCli
     private static int Uninstall(string? key)
     {
         RequireAdmin();
-        RequireServiceControlKey(key);
+        // Wizard ARP / instalador: --quiet --force (já elevado) dispensa o token ×22
+        if (!(Quiet && Force))
+            RequireServiceControlKey(key);
 
-        // Para serviço + mata qualquer executável aberto (serviço, agente, cópia LocalAppData)
+        // Avisa o servidor antes de apagar identidade/pastas — Admin mostra "Desinstalado"
+        TryNotifyServerUninstalled();
+
+        WipeInstallation(scheduleDeferred: true);
+        Ok("Agente cliente removido com sucesso",
+            "Serviço " + ClientServiceConstants.ServiceName + " desinstalado.",
+            "Processos encerrados; pastas, PATH e atalhos removidos.");
+        return 0;
+    }
+
+    private static void TryNotifyServerUninstalled()
+    {
+        try
+        {
+            NotifyServerUninstalledAsync().GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // Sem rede / servidor offline: desinstalação local segue; Admin fica Offline até o próximo ciclo
+        }
+    }
+
+    private static async Task NotifyServerUninstalledAsync()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var identity = LocalStore.Load("Client");
+        using var discovery = new LanDiscoveryListener();
+        var url = await ServerLocator.ResolveAsync(discovery, identity, attempts: 8, cts.Token);
+        if (string.IsNullOrWhiteSpace(url))
+            return;
+
+        await using var hub = new HubClient();
+        await hub.ConnectAsync(url, cts.Token);
+
+        var machineId = AppConstants.MachineIdForRole(identity.MachineId, asAdmin: false);
+        if (identity.PersonId is int id)
+        {
+            await hub.ReportUpdateStateAsync(id, "uninstalled", cts.Token);
+            return;
+        }
+
+        var known = await hub.FindByMachineAsync(machineId, cts.Token);
+        if (known is not null)
+            await hub.ReportUpdateStateAsync(known.Id, "uninstalled", cts.Token);
+        else
+            await hub.ReportClientUninstalledAsync(machineId, cts.Token);
+    }
+
+    /// <summary>Remove serviço, tarefas, processos, pastas, PATH e registry.</summary>
+    private static void WipeInstallation(bool scheduleDeferred)
+    {
         try { ClientServiceConstants.ArmCliStop(); } catch { /* ignore */ }
         try { SignalStopEvent(); } catch { /* ignore */ }
         try { StopService(); } catch { /* ignore */ }
@@ -231,13 +319,81 @@ internal static class ClientCli
         WipeGeneratedFolders();
         ClientServiceConstants.ClearRegistry();
 
-        // Se ainda estamos rodando de dentro da pasta instalada, agenda limpeza final
-        ScheduleDeferredWipeIfNeeded();
+        if (scheduleDeferred)
+            ScheduleDeferredWipeIfNeeded();
+    }
 
-        Ok("Agente cliente removido com sucesso",
-            "Serviço " + ClientServiceConstants.ServiceName + " desinstalado.",
-            "Processos encerrados; pastas, PATH e atalhos removidos.");
-        return 0;
+    private static bool IsAnythingInstalled()
+    {
+        if (ClientServiceConstants.IsMarkedInstalled())
+            return true;
+        if (File.Exists(ClientServiceConstants.InstalledExePath))
+            return true;
+        if (Directory.Exists(ClientServiceConstants.InstallDir))
+            return true;
+        try
+        {
+            using var sc = new ServiceController(ClientServiceConstants.ServiceName);
+            _ = sc.Status;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private readonly record struct CapturedIdentity(string FullName, string SectorName, bool IsManager);
+
+    private static CapturedIdentity? TryCaptureIdentity()
+    {
+        CapturedIdentity? best = null;
+        DateTime bestTime = DateTime.MinValue;
+
+        void Consider(string path, Func<JsonElement, CapturedIdentity?> parse)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                var write = File.GetLastWriteTimeUtc(path);
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                var id = parse(doc.RootElement);
+                if (id is null) return;
+                if (write >= bestTime)
+                {
+                    bestTime = write;
+                    best = id;
+                }
+            }
+            catch { /* ignore */ }
+        }
+
+        Consider(ClientServiceConstants.SeedIdentityPath, root =>
+        {
+            var n = root.TryGetProperty("FullName", out var fn) ? fn.GetString() : null;
+            var s = root.TryGetProperty("SectorName", out var sn) ? sn.GetString() : null;
+            if (string.IsNullOrWhiteSpace(n) || string.IsNullOrWhiteSpace(s)
+                || !AppConstants.IsAllowedClientSector(s))
+                return null;
+            var mgr = root.TryGetProperty("IsManager", out var m) && m.ValueKind is JsonValueKind.True;
+            return new CapturedIdentity(n.Trim(), s.Trim(), mgr);
+        });
+
+        foreach (var path in EnumerateIdentityJsonPaths())
+        {
+            Consider(path, root =>
+            {
+                var n = root.TryGetProperty("FullName", out var fn) ? fn.GetString() : null;
+                var s = root.TryGetProperty("SectorName", out var sn) ? sn.GetString() : null;
+                if (string.IsNullOrWhiteSpace(n) || string.IsNullOrWhiteSpace(s)
+                    || !AppConstants.IsAllowedClientSector(s))
+                    return null;
+                var mgr = root.TryGetProperty("IsManager", out var m) && m.ValueKind is JsonValueKind.True;
+                return new CapturedIdentity(n.Trim(), s.Trim(), mgr);
+            });
+        }
+
+        return best;
     }
 
     /// <summary>Apaga ProgramData / LocalAppData / Roaming (todos os perfis) e atalhos .lnk.</summary>
@@ -917,6 +1073,9 @@ internal static class ClientCli
         p.WaitForExit(15000);
         return p.ExitCode;
     }
+
+    private static bool HasFlag(string[] args, string name) =>
+        args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
 
     private static string? GetArg(string[] args, string name)
     {

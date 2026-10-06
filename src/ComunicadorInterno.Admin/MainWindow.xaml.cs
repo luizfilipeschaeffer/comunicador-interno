@@ -1001,6 +1001,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static readonly SolidColorBrush DarkMuted = BrushFromHex("#5B6B7C");
     private static readonly SolidColorBrush OnlineOnLight = BrushFromHex("#0A6B45");
     private static readonly SolidColorBrush OfflineOnLight = BrushFromHex("#5B6B7C");
+    private static readonly SolidColorBrush UninstalledOnLight = BrushFromHex("#B45309");
 
     private bool _isOnline;
     private string _statusLabel;
@@ -1139,7 +1140,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public System.Windows.Media.Brush MutedTextBrush => DarkMuted;
 
     public System.Windows.Media.Brush PresenceTextBrush =>
-        _isOnline ? OnlineOnLight : OfflineOnLight;
+        string.Equals(_updateState, "uninstalled", StringComparison.Ordinal)
+            ? UninstalledOnLight
+            : _isOnline ? OnlineOnLight : OfflineOnLight;
 
     public bool IsOnline
     {
@@ -1358,6 +1361,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static string PresenceText(bool online, string? updateState) =>
         updateState switch
         {
+            "uninstalled" => "Desinstalado",
             "updating" when online => "Atualizando…",
             "updating" => "Offline · update travado",
             "outdated" when online => "Online · desatualizado",

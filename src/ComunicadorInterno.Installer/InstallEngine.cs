@@ -1,0 +1,436 @@
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using ComunicadorInterno.Shared;
+using Microsoft.Win32;
+
+namespace ComunicadorInterno.Installer;
+
+internal static class InstallEngine
+{
+    public const string ServiceName = "ComunicadorInternoClient";
+    public const string ClientExeName = "ComunicadorInterno.Client.exe";
+    public const string AdminExeName = "ComunicadorInterno.Admin.exe";
+    public const string AdminSimpleExeName = "ComunicadorInterno.AdminSimple.exe";
+
+    public static readonly string[] Sectors = ["Suporte", "Desenvolvimento"];
+
+    public static string InstallDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "ComunicadorInterno", "Client");
+
+    public static string InstalledClientExePath => Path.Combine(InstallDir, ClientExeName);
+
+    public static string PayloadWorkDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ComunicadorInterno", "Installer", "payload");
+
+    public static bool HasEmbeddedClient => HasResource("payload.client.exe");
+    public static bool HasEmbeddedAdmin => HasResource("payload.admin.exe");
+    public static bool HasEmbeddedAdminSimple => HasResource("payload.admin-simple.exe");
+
+    private static bool HasResource(string name)
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        using var s = asm.GetManifestResourceStream(name);
+        return s is not null && s.Length > 0;
+    }
+
+    /// <summary>Extrai payload embutido (ou copia do share/ao lado) para pasta local de trabalho.</summary>
+    public static string EnsureExtracted(string logicalName, string fileName)
+    {
+        Directory.CreateDirectory(PayloadWorkDir);
+        var dest = Path.Combine(PayloadWorkDir, fileName);
+
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream(logicalName);
+        if (stream is not null && stream.Length > 0)
+        {
+            using var fs = File.Create(dest);
+            stream.CopyTo(fs);
+            return dest;
+        }
+
+        // Fallback: ao lado do Install.exe / pastas Client|Admin / share
+        var baseDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+        string[] candidates =
+        [
+            Path.Combine(baseDir, fileName),
+            Path.Combine(baseDir, "Client", fileName),
+            Path.Combine(baseDir, "Admin", fileName),
+            Path.Combine(baseDir, "AdminSimple", fileName),
+            Path.Combine(@"\\192.168.60.160\Instalacao\ComunicadorInterno", "Client", fileName),
+            Path.Combine(@"\\192.168.60.160\Instalacao\ComunicadorInterno", "Admin", fileName),
+            Path.Combine(@"\\192.168.60.160\Instalacao\ComunicadorInterno", "AdminSimple", fileName),
+        ];
+
+        var found = candidates.FirstOrDefault(File.Exists)
+            ?? throw new FileNotFoundException(
+                $"Payload não encontrado: {fileName}. Republique o Install.exe com publish.ps1 -Apps Installer.");
+
+        File.Copy(found, dest, overwrite: true);
+        return dest;
+    }
+
+    public static string ExtractClient() => EnsureExtracted("payload.client.exe", ClientExeName);
+    public static string ExtractAdmin() => EnsureExtracted("payload.admin.exe", AdminExeName);
+    public static string ExtractAdminSimple() => EnsureExtracted("payload.admin-simple.exe", AdminSimpleExeName);
+
+    public static bool IsClientInstalled()
+    {
+        if (File.Exists(InstalledClientExePath)) return true;
+        if (Directory.Exists(InstallDir)) return true;
+        try
+        {
+            using var svc = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + ServiceName);
+            if (svc is not null) return true;
+        }
+        catch { /* ignore */ }
+
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\ComunicadorInterno\Client");
+            if (!string.IsNullOrWhiteSpace(key?.GetValue("InstallPath")?.ToString()))
+                return true;
+        }
+        catch { /* ignore */ }
+
+        return false;
+    }
+
+    public static bool IsAdminInstalled() =>
+        File.Exists(Path.Combine(AppSelfInstall.UserInstallDir("Admin"), AdminExeName));
+
+    public static bool IsAdminSimpleInstalled() =>
+        File.Exists(Path.Combine(AppSelfInstall.UserInstallDir("AdminSimple"), AdminSimpleExeName));
+
+    public static bool AnyProductInstalled() =>
+        IsClientInstalled() || IsAdminInstalled() || IsAdminSimpleInstalled();
+
+    /// <summary>Adiciona a pasta do Client ao PATH da máquina (CLI global).</summary>
+    public static void EnsureClientOnMachinePath()
+    {
+        const string envKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+        using var key = Registry.LocalMachine.OpenSubKey(envKey, writable: true)
+            ?? throw new InvalidOperationException("Não foi possível gravar o PATH da máquina (Admin).");
+
+        var kind = RegistryValueKind.ExpandString;
+        try { kind = key.GetValueKind("Path"); } catch { /* Path pode não existir */ }
+
+        var current = key.GetValue("Path", "", RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString()
+                      ?? "";
+        var parts = current.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        var dir = InstallDir;
+        if (parts.Any(p => string.Equals(p, dir, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        parts.Add(dir);
+        key.SetValue("Path", string.Join(";", parts),
+            kind == RegistryValueKind.String ? RegistryValueKind.String : RegistryValueKind.ExpandString);
+
+        try
+        {
+            _ = SendMessageTimeout(
+                new IntPtr(0xffff),
+                0x001A,
+                IntPtr.Zero,
+                "Environment",
+                0x0002,
+                5000,
+                out _);
+        }
+        catch { /* novos terminais pegam no próximo logon */ }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint Msg, IntPtr wParam, string lParam,
+        uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
+    public sealed record CapturedIdentity(string FullName, string SectorName, bool IsManager, DateTime Written);
+
+    public static CapturedIdentity? TryCaptureIdentity()
+    {
+        CapturedIdentity? best = null;
+
+        void Consider(string path)
+        {
+            var id = ReadIdentityFile(path);
+            if (id is null) return;
+            if (best is null || id.Written >= best.Written)
+                best = id;
+        }
+
+        Consider(Path.Combine(InstallDir, "identity.seed.json"));
+        Consider(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "ComunicadorInterno", "Client", "identity.json"));
+
+        try
+        {
+            var usersRoot = Path.GetDirectoryName(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/'));
+            if (!string.IsNullOrWhiteSpace(usersRoot) && Directory.Exists(usersRoot))
+            {
+                foreach (var profile in Directory.EnumerateDirectories(usersRoot))
+                {
+                    var leaf = Path.GetFileName(profile);
+                    if (leaf is "Public" or "Default" or "Default User" or "All Users")
+                        continue;
+                    Consider(Path.Combine(profile, "AppData", "Roaming",
+                        "ComunicadorInterno", "Client", "identity.json"));
+                }
+            }
+        }
+        catch { /* ignore */ }
+
+        return best;
+    }
+
+    private static CapturedIdentity? ReadIdentityFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var root = doc.RootElement;
+            var n = root.TryGetProperty("FullName", out var fn) ? fn.GetString() : null;
+            var s = root.TryGetProperty("SectorName", out var sn) ? sn.GetString() : null;
+            if (string.IsNullOrWhiteSpace(n) || string.IsNullOrWhiteSpace(s)) return null;
+            if (s is not ("Suporte" or "Desenvolvimento")) return null;
+            var mgr = root.TryGetProperty("IsManager", out var m) && m.ValueKind is JsonValueKind.True;
+            return new CapturedIdentity(n.Trim(), s.Trim(), mgr, File.GetLastWriteTimeUtc(path));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public sealed record ProcessResult(int ExitCode, string StdOut, string StdErr);
+
+    public static async Task<ProcessResult> RunClientInstallAsync(
+        string clientExe, string token, string name, string sector, bool isManager,
+        Action<string>? onLine = null,
+        CancellationToken ct = default)
+    {
+        var gestorArg = isManager ? "true" : "false";
+        var args =
+            $"--install --quiet --key \"{token.Trim()}\" --name \"{name.Trim()}\" --sector \"{sector}\" --gestor {gestorArg}";
+
+        return await RunProcessAsync(clientExe, args, onLine, ct);
+    }
+
+    public static string InstallAdminFromPayload() =>
+        InstallDesktopApp(ExtractAdmin, "Admin", AdminExeName, "Comunicador Interno — Admin");
+
+    public static string InstallAdminSimpleFromPayload() =>
+        InstallDesktopApp(ExtractAdminSimple, "AdminSimple", AdminSimpleExeName,
+            "Comunicador Interno — Admin Simples");
+
+    private static string InstallDesktopApp(
+        Func<string> extract, string folder, string exeName, string shortcutName)
+    {
+        var extracted = extract();
+        var destDir = AppSelfInstall.UserInstallDir(folder);
+        Directory.CreateDirectory(destDir);
+        var dest = Path.Combine(destDir, exeName);
+        File.Copy(extracted, dest, overwrite: true);
+        DesktopShortcut.Ensure(shortcutName, dest);
+        return dest;
+    }
+
+    public static void LaunchExe(string exePath)
+    {
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = exePath,
+            UseShellExecute = true,
+            WorkingDirectory = Path.GetDirectoryName(exePath) ?? ""
+        });
+    }
+
+    public static void LaunchAdmin(string exePath) => LaunchExe(exePath);
+
+    public static async Task<ProcessResult> RunClientUninstallAsync(
+        Action<string>? onLine = null, CancellationToken ct = default)
+    {
+        var exe = File.Exists(InstalledClientExePath)
+            ? InstalledClientExePath
+            : ExtractClient();
+        return await RunProcessAsync(exe, "--uninstall --quiet --force", onLine, ct);
+    }
+
+    public static void UninstallAdmin() =>
+        UninstallDesktopApp("Admin", "ComunicadorInterno.Admin", "Comunicador Interno — Admin");
+
+    public static void UninstallAdminSimple() =>
+        UninstallDesktopApp("AdminSimple", "ComunicadorInterno.AdminSimple",
+            "Comunicador Interno — Admin Simples");
+
+    private static void UninstallDesktopApp(string folder, string processName, string shortcutName)
+    {
+        KillByProcessName(processName);
+        DesktopShortcut.Remove(shortcutName);
+        DeleteTreeBestEffort(AppSelfInstall.UserInstallDir(folder));
+        DeleteTreeBestEffort(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "ComunicadorInterno", folder));
+        DeleteTreeBestEffort(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ComunicadorInterno", folder));
+    }
+
+    public static void KillByProcessName(string processName)
+    {
+        foreach (var p in Process.GetProcessesByName(processName))
+        {
+            try
+            {
+                if (p.Id == Environment.ProcessId) continue;
+                p.Kill(entireProcessTree: true);
+                p.WaitForExit(5000);
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    public static void DeleteTreeBestEffort(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+            return;
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        File.SetAttributes(file, FileAttributes.Normal);
+                        File.Delete(file);
+                    }
+                    catch { /* ignore */ }
+                }
+                Directory.Delete(path, recursive: true);
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    public static bool IsUninstallMode(string[] args)
+    {
+        if (args.Any(a =>
+                string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, "/uninstall", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        var name = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
+        return string.Equals(name, "Uninstall", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Autoriza instalação de Admin / Admin Simples. Fórmula interna — não expor na UI.</summary>
+    public static bool ValidateAdminToken(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        if (!int.TryParse(key.Trim(), out var value)) return false;
+        var now = DateTime.Now;
+        return value == now.Day * now.Month * now.Year * 55;
+    }
+
+    private static async Task<ProcessResult> RunProcessAsync(
+        string exe, string args, Action<string>? onLine, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = exe,
+            Arguments = args,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory
+        };
+
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException("Não foi possível iniciar: " + exe);
+
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+
+        async Task Pump(StreamReader reader, StringBuilder sink)
+        {
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(ct);
+                if (line is null) break;
+                sink.AppendLine(line);
+                if (!string.IsNullOrWhiteSpace(line))
+                    onLine?.Invoke(line);
+            }
+        }
+
+        var outTask = Pump(proc.StandardOutput, stdout);
+        var errTask = Pump(proc.StandardError, stderr);
+        await proc.WaitForExitAsync(ct);
+        await Task.WhenAll(outTask, errTask);
+        return new ProcessResult(proc.ExitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    /// <summary>
+    /// Single-file WPF em share UNC costuma falhar — copia para LocalAppData e relauncha.
+    /// </summary>
+    public static bool TryRelaunchFromLocalIfNeeded(out string? error)
+    {
+        error = null;
+        try
+        {
+            var self = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(self) || !File.Exists(self))
+                return false;
+
+            var full = Path.GetFullPath(self);
+            var isUnc = full.StartsWith(@"\\", StringComparison.Ordinal);
+            if (!isUnc)
+                return false;
+
+            var localDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ComunicadorInterno", "Installer");
+            Directory.CreateDirectory(localDir);
+            var localExe = Path.Combine(localDir, "Install.exe");
+
+            File.Copy(self, localExe, overwrite: true);
+
+            var started = Process.Start(new ProcessStartInfo
+            {
+                FileName = localExe,
+                Arguments = "--local",
+                UseShellExecute = true,
+                WorkingDirectory = localDir,
+                Verb = "runas"
+            });
+            if (started is null)
+            {
+                error = "Process.Start retornou null (UAC cancelado?).";
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+}

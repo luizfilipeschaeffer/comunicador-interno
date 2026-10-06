@@ -96,6 +96,10 @@
                                                         </TextBlock>
                                                     </StackPanel>
                                                 </DockPanel>
+                                                <TextBlock Text="{Binding PresenceLabel}" FontSize="12"
+                                                           Foreground="{Binding PresenceTextBrush}"
+                                                           Margin="26,4,0,0"
+                                                           Visibility="{Binding PresenceLabelVisibility}"/>
                                                 <TextBlock Text="{Binding ResponseHeader}" FontSize="14" FontWeight="SemiBold"
                                                            Foreground="{Binding PrimaryTextBrush}"
                                                            Margin="0,12,0,0" TextWrapping="Wrap"

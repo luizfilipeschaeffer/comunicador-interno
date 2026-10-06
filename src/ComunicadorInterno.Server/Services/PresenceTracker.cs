@@ -61,6 +61,18 @@ public sealed class PresenceTracker
     public string? GetAppVersion(int personId) =>
         _appVersions.TryGetValue(personId, out var v) ? v : null;
 
+    public void ForceOffline(int personId)
+    {
+        if (!_online.TryRemove(personId, out var set))
+            return;
+        lock (set)
+        {
+            foreach (var connectionId in set)
+                _connectionPerson.TryRemove(connectionId, out _);
+            set.Clear();
+        }
+    }
+
     public void SetUpdateState(int personId, string? state)
     {
         if (string.IsNullOrWhiteSpace(state) || state.Equals("ok", StringComparison.OrdinalIgnoreCase))

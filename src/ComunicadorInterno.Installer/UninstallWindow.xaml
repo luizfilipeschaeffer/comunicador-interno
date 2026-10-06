@@ -1,0 +1,83 @@
+<Window x:Class="ComunicadorInterno.Installer.UninstallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Comunicador Interno — Desinstalação"
+        Height="520" Width="600"
+        MinHeight="480" MinWidth="520"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="CanMinimize"
+        Background="#F4F6F8">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="72"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#1B3A5F" Padding="24,0">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Comunicador Interno" FontSize="22" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock x:Name="HeaderSub" Text="Assistente de desinstalação" FontSize="13" Foreground="#B8C9DE" Margin="0,2,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel x:Name="StepWelcome" Grid.Row="1" Margin="32" Visibility="Visible">
+            <TextBlock Text="Desinstalação" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="Este assistente removerá o Comunicador Interno deste computador."/>
+            <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="Na próxima etapa, confirme os componentes a remover."/>
+        </StackPanel>
+
+        <StackPanel x:Name="StepProducts" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Componentes" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="#5A6577" TextWrapping="Wrap"
+                       Text="Selecione os componentes a remover."/>
+            <CheckBox x:Name="ClientCheck" Content="Client (colaborador)"
+                      FontSize="15" Margin="0,18,0,10" Foreground="#1A2332"/>
+            <CheckBox x:Name="AdminCheck" Content="Admin (painel)"
+                      FontSize="15" Margin="0,0,0,10" Foreground="#1A2332"/>
+            <CheckBox x:Name="AdminSimpleCheck" Content="Admin Simples"
+                      FontSize="15" Foreground="#1A2332"/>
+            <TextBlock x:Name="ProductsHint" Margin="0,16,0,0" FontSize="13" Foreground="#5A6577" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <StackPanel x:Name="StepAdminToken" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Confirmação" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="Informe o Admin token para autorizar a desinstalação."/>
+            <TextBlock Text="Admin token" FontSize="13" Foreground="#5A6577" Margin="0,20,0,0"/>
+            <TextBox x:Name="AdminTokenBox" Margin="0,6,0,0" Height="36" Padding="8,6" FontSize="14"
+                     VerticalContentAlignment="Center"/>
+        </StackPanel>
+
+        <StackPanel x:Name="StepProgress" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Removendo…" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <ProgressBar x:Name="ProgressBar" Height="8" Margin="0,20,0,12" IsIndeterminate="True"/>
+            <Border Background="#1E1E1E" BorderBrush="#0D1117" BorderThickness="1" CornerRadius="6" Padding="10" MinHeight="160">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="StatusText" FontSize="12" Foreground="#D4D4D4" TextWrapping="Wrap"
+                               FontFamily="Consolas, Courier New"/>
+                </ScrollViewer>
+            </Border>
+        </StackPanel>
+
+        <StackPanel x:Name="StepDone" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock x:Name="DoneTitle" Text="Concluído" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock x:Name="DoneBody" Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#D5DBE3" BorderThickness="0,1,0,0" Padding="24,14">
+            <DockPanel>
+                <TextBlock x:Name="StepIndicator" DockPanel.Dock="Left" VerticalAlignment="Center"
+                           FontSize="12" Foreground="#8A93A3"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BackBtn" Content="Voltar" Width="100" Height="36" Margin="0,0,8,0"
+                            Click="Back_Click" IsEnabled="False"/>
+                    <Button x:Name="NextBtn" Content="Avançar" Width="120" Height="36" FontWeight="SemiBold"
+                            Click="Next_Click" Background="#1B3A5F" Foreground="White" BorderThickness="0" Cursor="Hand"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

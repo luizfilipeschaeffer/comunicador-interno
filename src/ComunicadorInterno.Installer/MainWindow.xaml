@@ -1,0 +1,138 @@
+<Window x:Class="ComunicadorInterno.Installer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Comunicador Interno — Assistente de Instalação"
+        Height="560" Width="640"
+        MinHeight="520" MinWidth="560"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="CanMinimize"
+        Background="#F4F6F8">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="72"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#1B3A5F" Padding="24,0">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Comunicador Interno" FontSize="22" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock x:Name="HeaderSub" Text="Assistente de instalação" FontSize="13" Foreground="#B8C9DE" Margin="0,2,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Step 0: Welcome -->
+        <StackPanel x:Name="StepWelcome" Grid.Row="1" Margin="32" Visibility="Visible">
+            <TextBlock Text="Bem-vindo" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="Este assistente irá instalar o Comunicador Interno neste computador."/>
+            <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="Selecione, nas próximas etapas, os componentes desejados."/>
+        </StackPanel>
+
+        <!-- Step 1: Runtime -->
+        <StackPanel x:Name="StepRuntime" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Pré-requisitos" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="É necessário o .NET 8 Desktop Runtime. Caso não esteja presente, ele será instalado automaticamente."/>
+            <Border Margin="0,20,0,0" Background="#FFFFFF" BorderBrush="#D5DBE3" BorderThickness="1"
+                    CornerRadius="6" Padding="16">
+                <StackPanel>
+                    <TextBlock x:Name="RuntimeStatus" FontSize="15" FontWeight="SemiBold" Foreground="#1A2332"/>
+                    <TextBlock x:Name="RuntimeDetail" Margin="0,8,0,0" FontSize="13" Foreground="#5A6577" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+            <Button x:Name="RuntimeInstallBtn" Content="Instalar .NET 8 Desktop Runtime"
+                    Height="40" Margin="0,16,0,0" FontSize="14" Click="RuntimeInstall_Click"
+                    Background="#2A6FDB" Foreground="White" BorderThickness="0" Cursor="Hand"
+                    Visibility="Collapsed"/>
+        </StackPanel>
+
+        <!-- Step 2: Products -->
+        <StackPanel x:Name="StepProducts" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Componentes" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="#5A6577" TextWrapping="Wrap"
+                       Text="Selecione os componentes a instalar."/>
+            <CheckBox x:Name="ClientCheck" Content="Client (colaborador)"
+                      IsChecked="True" FontSize="15" Margin="0,18,0,10" Foreground="#1A2332"/>
+            <CheckBox x:Name="AdminCheck" Content="Admin (painel)"
+                      FontSize="15" Margin="0,0,0,10" Foreground="#1A2332"/>
+            <CheckBox x:Name="AdminSimpleCheck" Content="Admin Simples"
+                      FontSize="15" Foreground="#1A2332"/>
+            <TextBlock x:Name="ProductsHint" Margin="0,16,0,0" FontSize="13" Foreground="#5A6577" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- Step 2b: Admin token -->
+        <StackPanel x:Name="StepAdminToken" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Admin" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"
+                       Text="Informe o Admin token para continuar com a instalação do painel."/>
+            <TextBlock Text="Admin token" FontSize="13" Foreground="#5A6577" Margin="0,20,0,0"/>
+            <TextBox x:Name="AdminTokenBox" Margin="0,6,0,0" Height="36" Padding="8,6" FontSize="14"
+                     VerticalContentAlignment="Center"/>
+        </StackPanel>
+
+        <!-- Step 3: Client config -->
+        <ScrollViewer x:Name="StepClient" Grid.Row="1" Margin="32" Visibility="Collapsed"
+                      VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="Dados do Client" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+
+                <Border x:Name="ExistingPanel" Background="#EEF4FF" BorderBrush="#B8D0F5"
+                        BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,14,0,14" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="ExistingTitle" FontWeight="SemiBold" Foreground="#1B3A5F" FontSize="13"/>
+                        <TextBlock x:Name="ExistingDetails" Foreground="#2C4A6E" FontSize="13" Margin="0,4,0,8" TextWrapping="Wrap"/>
+                        <CheckBox x:Name="ReuseCheck" Content="Manter os dados atuais e reinstalar"
+                                  IsChecked="True" FontSize="13" Foreground="#1A2332"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Setor" FontSize="13" Foreground="#5A6577"/>
+                <ComboBox x:Name="SectorCombo" Margin="0,6,0,12" Height="36" FontSize="14" Padding="6,4"/>
+
+                <CheckBox x:Name="GestorCheck" Content="Gestor do time" FontSize="14"
+                          Foreground="#1A2332" Margin="0,0,0,12"/>
+
+                <TextBlock Text="Nome do colaborador" FontSize="13" Foreground="#5A6577"/>
+                <TextBox x:Name="NameBox" Margin="0,6,0,12" Height="36" Padding="8,6" FontSize="14"
+                         VerticalContentAlignment="Center"/>
+
+                <TextBlock Text="TOKEN" FontSize="13" Foreground="#5A6577"/>
+                <TextBox x:Name="TokenBox" Margin="0,6,0,8" Height="36" Padding="8,6" FontSize="14"
+                         VerticalContentAlignment="Center"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Step 4: Progress -->
+        <StackPanel x:Name="StepProgress" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock Text="Instalando…" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <ProgressBar x:Name="ProgressBar" Height="8" Margin="0,20,0,12" IsIndeterminate="True"/>
+            <Border Background="#1E1E1E" BorderBrush="#0D1117" BorderThickness="1" CornerRadius="6" Padding="10" MinHeight="220">
+                <ScrollViewer x:Name="StatusScroll" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="StatusText" FontSize="12" Foreground="#D4D4D4" TextWrapping="Wrap"
+                               FontFamily="Consolas, Courier New"/>
+                </ScrollViewer>
+            </Border>
+        </StackPanel>
+
+        <!-- Step 5: Done -->
+        <StackPanel x:Name="StepDone" Grid.Row="1" Margin="32" Visibility="Collapsed">
+            <TextBlock x:Name="DoneTitle" Text="Concluído" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+            <TextBlock x:Name="DoneBody" Margin="0,14,0,0" FontSize="14" Foreground="#3D4654" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#D5DBE3" BorderThickness="0,1,0,0" Padding="24,14">
+            <DockPanel>
+                <TextBlock x:Name="StepIndicator" DockPanel.Dock="Left" VerticalAlignment="Center"
+                           FontSize="12" Foreground="#8A93A3"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BackBtn" Content="Voltar" Width="100" Height="36" Margin="0,0,8,0"
+                            Click="Back_Click" IsEnabled="False"/>
+                    <Button x:Name="NextBtn" Content="Avançar" Width="120" Height="36" FontWeight="SemiBold"
+                            Click="Next_Click" Background="#1B3A5F" Foreground="White" BorderThickness="0" Cursor="Hand"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

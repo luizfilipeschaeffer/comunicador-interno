@@ -138,6 +138,12 @@ public sealed class HubClient : IAsyncDisposable
         return _hub!.InvokeAsync("ReportUpdateState", personId, state, cancellationToken: ct);
     }
 
+    public Task ReportClientUninstalledAsync(string machineId, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync("ReportClientUninstalled", machineId, cancellationToken: ct);
+    }
+
     public Task PushClientUpdateAsync(int byAdminPersonId, CancellationToken ct = default)
     {
         EnsureHub();

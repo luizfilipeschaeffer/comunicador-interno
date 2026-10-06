@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>Install</AssemblyName>
+    <RootNamespace>ComunicadorInterno.Installer</RootNamespace>
+    <Product>Comunicador Interno</Product>
+    <AssemblyTitle>Comunicador Interno — Instalador</AssemblyTitle>
+    <StartupObject>ComunicadorInterno.Installer.Program</StartupObject>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Instalador traz 1 runtime; Client/Admin embutidos são framework-dependent -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ComunicadorInterno.Shared\ComunicadorInterno.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="payload\ComunicadorInterno.Client.exe"
+                      Condition="Exists('payload\ComunicadorInterno.Client.exe')"
+                      LogicalName="payload.client.exe" />
+    <EmbeddedResource Include="payload\ComunicadorInterno.Admin.exe"
+                      Condition="Exists('payload\ComunicadorInterno.Admin.exe')"
+                      LogicalName="payload.admin.exe" />
+    <EmbeddedResource Include="payload\ComunicadorInterno.AdminSimple.exe"
+                      Condition="Exists('payload\ComunicadorInterno.AdminSimple.exe')"
+                      LogicalName="payload.admin-simple.exe" />
+  </ItemGroup>
+</Project>

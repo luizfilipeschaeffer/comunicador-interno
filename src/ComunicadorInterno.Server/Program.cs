@@ -48,9 +48,13 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
         .OrderBy(p => p.Sector.Order).ThenBy(p => p.Sector.Name).ThenBy(p => p.FullName)
         .ToListAsync();
     return Results.Ok(people.Select(p =>
-        new PersonDto(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin,
-            presence.IsOnline(p.Id), presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id),
-            p.LastIpAddress, p.HostName)));
+    {
+        var updateState = p.ClientUninstalled ? "uninstalled" : presence.GetUpdateState(p.Id);
+        var online = !p.ClientUninstalled && presence.IsOnline(p.Id);
+        return new PersonDto(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin,
+            online, presence.GetAppVersion(p.Id), updateState,
+            p.LastIpAddress, p.HostName, p.IsManager);
+    }));
 });
 
 app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>

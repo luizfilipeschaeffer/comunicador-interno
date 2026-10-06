@@ -1,19 +1,13 @@
-Comunicador Interno — instalacao do Client
+Comunicador Interno
 
-No PowerShell ou no Executar (Win+R), use:
+Instalar:
+  \\192.168.60.160\Instalacao\ComunicadorInterno\Install.exe
 
-  \\192.168.60.160\Instalacao\ComunicadorInterno\install.cmd
+Desinstalar:
+  Configurações → Aplicativos → Comunicador Interno
+  ou appwiz.cpl → Comunicador Interno
+  ou C:\ProgramData\ComunicadorInterno\Installer\Uninstall.exe
 
-Ou, se preferir o script PowerShell:
+Após instalar, o produto aparece em Arquivos e Programas / Aplicativos instalados.
 
-  powershell -ExecutionPolicy Bypass -File "\\192.168.60.160\Instalacao\ComunicadorInterno\install.ps1"
-
-O instalador pede, nesta ordem:
-  1) numero do setor (1 = Suporte, 2 = Desenvolvimento)
-  2) gestor do time (S/N)
-  3) nome do colaborador
-  4) TOKEN
-
-O executavel usado e:
-  \\192.168.60.160\Instalacao\ComunicadorInterno\Client\ComunicadorInterno.Client.exe --install --key XXXXXXXXX --name "NOME DO FUNCIONARIO AQUI" --sector Suporte/Desenvolvimento --gestor s/n
-  
+No share fica apenas o Install.exe.

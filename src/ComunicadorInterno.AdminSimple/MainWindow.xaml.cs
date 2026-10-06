@@ -552,6 +552,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#2F6FED");
     private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
     private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
+    private static readonly SolidColorBrush UninstalledText = BrushFromHex("#B45309");
+    private static readonly SolidColorBrush OfflineText = BrushFromHex("#5B6B7C");
 
     private bool _isOnline;
     private string _fullName;
@@ -568,6 +570,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _responseHeader = "";
     private string _responseBody = "";
     private bool _isFavorite;
+    private string _presenceLabel = "";
     private System.Windows.Threading.DispatcherTimer? _colorTimer;
 
     public PersonCardVm(PersonDto dto)
@@ -581,9 +584,10 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         SectorId = dto.SectorId;
         _isOnline = dto.IsOnline;
         _appVersion = dto.AppVersion;
-        _updateState = dto.UpdateState;
+        _updateState = NormalizeUpdateState(dto.UpdateState);
         _lastIp = dto.LastIpAddress;
         _hostName = dto.HostName;
+        _presenceLabel = PresenceText(_isOnline, _updateState);
     }
 
     public int Id { get; }
@@ -641,9 +645,33 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             if (_isOnline == value) return;
             _isOnline = value;
             OnPropertyChanged();
+            RefreshPresenceLabel();
             NotifyChrome();
         }
     }
+
+    public string PresenceLabel
+    {
+        get => _presenceLabel;
+        private set
+        {
+            if (_presenceLabel == value) return;
+            _presenceLabel = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PresenceLabelVisibility));
+            OnPropertyChanged(nameof(PresenceTextBrush));
+        }
+    }
+
+    public Visibility PresenceLabelVisibility =>
+        string.Equals(_updateState, "uninstalled", StringComparison.Ordinal)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    public System.Windows.Media.Brush PresenceTextBrush =>
+        string.Equals(_updateState, "uninstalled", StringComparison.Ordinal)
+            ? UninstalledText
+            : OfflineText;
 
     public void MarkWaiting()
     {
@@ -707,19 +735,36 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _machineId = dto.MachineId;
         SectorId = dto.SectorId;
         _appVersion = dto.AppVersion;
-        _updateState = dto.UpdateState;
+        _updateState = NormalizeUpdateState(dto.UpdateState);
         _lastIp = dto.LastIpAddress;
         _hostName = dto.HostName;
         _isOnline = dto.IsOnline;
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(FullName));
         OnPropertyChanged(nameof(SectorName));
+        RefreshPresenceLabel();
         NotifyChrome();
     }
 
     public PersonDto ToDto() =>
         new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
             _lastIp, _hostName, IsManager);
+
+    private void RefreshPresenceLabel() =>
+        PresenceLabel = PresenceText(_isOnline, _updateState);
+
+    private static string? NormalizeUpdateState(string? state)
+    {
+        if (string.IsNullOrWhiteSpace(state)) return "ok";
+        return state.Trim().ToLowerInvariant();
+    }
+
+    private static string PresenceText(bool online, string? updateState) =>
+        updateState switch
+        {
+            "uninstalled" => "Desinstalado",
+            _ => online ? "Online" : "Offline"
+        };
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>

@@ -89,6 +89,7 @@ public class CallsHub(
             person.IsManager = isManager;
             person.UpdatedAt = DateTimeOffset.UtcNow;
             person.IsActive = true;
+            person.ClientUninstalled = false;
         }
         else
         {
@@ -100,6 +101,7 @@ public class CallsHub(
             person.IsManager = isManager;
             person.UpdatedAt = DateTimeOffset.UtcNow;
             person.IsActive = true;
+            person.ClientUninstalled = false;
         }
 
         ApplyHardware(person, machineId, mac, request.IpAddress, request.HostName);
@@ -107,6 +109,8 @@ public class CallsHub(
         await db.Entry(person).Reference(p => p.Sector).LoadAsync();
 
         presence.SetOnline(person.Id, Context.ConnectionId);
+        if (!request.AsAdmin)
+            presence.SetUpdateState(person.Id, "ok");
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(person.Id));
         var dto = ToDto(person, true);
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
@@ -158,9 +162,18 @@ public class CallsHub(
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Pessoa não encontrada.");
 
+        if (person.ClientUninstalled)
+        {
+            person.ClientUninstalled = false;
+            person.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
         presence.SetOnline(personId, Context.ConnectionId);
         if (!string.IsNullOrWhiteSpace(appVersion))
             presence.SetAppVersion(personId, appVersion);
+        if (!person.Sector.IsAdmin)
+            presence.SetUpdateState(personId, "ok");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(personId));
         await Clients.Others.SendAsync(HubEvents.PresenceChanged, personId, true);
@@ -211,9 +224,41 @@ public class CallsHub(
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Pessoa não encontrada.");
 
+        var normalized = (state ?? "").Trim().ToLowerInvariant();
+        if (normalized == "uninstalled")
+        {
+            person.ClientUninstalled = true;
+            person.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            presence.SetUpdateState(personId, "uninstalled");
+            presence.ForceOffline(personId);
+            var offlineDto = ToDto(person, online: false);
+            await Clients.Others.SendAsync(HubEvents.PersonUpserted, offlineDto);
+            await Clients.All.SendAsync(HubEvents.PresenceChanged, personId, false);
+            return;
+        }
+
+        if (person.ClientUninstalled && normalized is "ok" or "outdated" or "updating" or "failed")
+        {
+            person.ClientUninstalled = false;
+            person.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
         presence.SetUpdateState(personId, state);
         var dto = ToDto(person, presence.IsOnline(personId));
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
+    }
+
+    /// <summary>Client CLI / instalador: marca desinstalação pelo MachineId (sem hub elevado).</summary>
+    public async Task ReportClientUninstalled(string machineId)
+    {
+        var key = AppConstants.MachineIdForRole(machineId ?? "", asAdmin: false);
+        var mac = AppConstants.RawMacFromMachineId(key);
+        var person = await FindPersonForRegisterAsync(key, mac, asAdmin: false, activeOnly: true, migrateId: false)
+            ?? throw new HubException("Colaborador não encontrado.");
+
+        await ReportUpdateState(person.Id, "uninstalled");
     }
 
     public async Task RemovePerson(int personId, int byAdminPersonId)
@@ -622,10 +667,15 @@ public class CallsHub(
         return people.Select(p => ToDto(p, presence.IsOnline(p.Id))).ToList();
     }
 
-    private PersonDto ToDto(Person p, bool online) =>
-        new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector?.Name ?? "", p.Sector?.IsAdmin ?? false, online,
-            presence.GetAppVersion(p.Id), presence.GetUpdateState(p.Id),
+    private PersonDto ToDto(Person p, bool online)
+    {
+        var updateState = p.ClientUninstalled
+            ? "uninstalled"
+            : presence.GetUpdateState(p.Id);
+        return new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector?.Name ?? "", p.Sector?.IsAdmin ?? false,
+            online && !p.ClientUninstalled, presence.GetAppVersion(p.Id), updateState,
             p.LastIpAddress, p.HostName, p.IsManager);
+    }
 
     private static string GroupFor(int personId) => $"person:{personId}";
 }
