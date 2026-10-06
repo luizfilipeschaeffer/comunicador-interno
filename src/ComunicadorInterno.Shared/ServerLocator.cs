@@ -2,6 +2,9 @@ namespace ComunicadorInterno.Shared;
 
 public static class ServerLocator
 {
+    /// <summary>Fallback quando o beacon UDP (5051) não chega na estação — HTTP 5050 costuma funcionar.</summary>
+    public const string DefaultLanServerUrl = "http://192.168.60.162:5050";
+
     public static async Task<string?> ResolveAsync(
         LanDiscoveryListener discovery,
         LocalIdentity identity,
@@ -27,14 +30,25 @@ public static class ServerLocator
             await Task.Delay(500, ct);
         }
 
-        // Fallback: servidor Docker na mesma máquina
-        foreach (var candidate in new[] { "http://127.0.0.1:5050", "http://localhost:5050" })
+        foreach (var candidate in FallbackUrls())
         {
             if (await IsHealthyAsync(candidate, ct))
                 return candidate;
         }
 
         return null;
+    }
+
+    private static IEnumerable<string> FallbackUrls()
+    {
+        var env = Environment.GetEnvironmentVariable("COMUNICADOR_SERVER_URL")
+                  ?? Environment.GetEnvironmentVariable("COMUNICADOR_ADVERTISE_URL");
+        if (!string.IsNullOrWhiteSpace(env))
+            yield return env.Trim().TrimEnd('/');
+
+        yield return DefaultLanServerUrl;
+        yield return "http://127.0.0.1:5050";
+        yield return "http://localhost:5050";
     }
 
     public static async Task<bool> IsHealthyAsync(string baseUrl, CancellationToken ct = default)
