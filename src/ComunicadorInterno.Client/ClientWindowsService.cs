@@ -57,7 +57,8 @@ internal sealed class ClientWindowsService : ServiceBase
         try
         {
             ComunicadorInterno.Shared.AutostartHelper.SetEnabled(
-                ClientServiceConstants.LegacyTaskName, exe, arguments: "--agent", enabled: true);
+                ClientServiceConstants.LegacyTaskName, exe, arguments: "--agent", enabled: true,
+                keepAliveEveryMinute: true);
         }
         catch { /* best-effort */ }
         try

@@ -4,16 +4,23 @@ using System.IO;
 namespace ComunicadorInterno.Shared;
 
 /// <summary>
-/// Task Scheduler: logon + a cada 1 min — sobe o agente sem interação do usuário.
-/// O intervalo curto também desbloqueia update travado (agente apaga pending.json ao iniciar).
-/// Um único processo (--agent); sem Windows Service.
+/// Task Scheduler: no logon (Admin/Admin Simple) ou logon + keep-alive 1 min (Client/--agent).
+/// Keep-alive só no Client — no Admin o 2º start a cada minuto reabre a janela via SingleInstanceGuard.
 /// </summary>
 public static class AutostartHelper
 {
     public static void SetEnabled(string taskName, string exePath, bool enabled) =>
-        SetEnabled(taskName, exePath, arguments: null, enabled);
+        SetEnabled(taskName, exePath, arguments: null, enabled, keepAliveEveryMinute: false);
 
-    public static void SetEnabled(string taskName, string exePath, string? arguments, bool enabled)
+    public static void SetEnabled(string taskName, string exePath, string? arguments, bool enabled) =>
+        SetEnabled(taskName, exePath, arguments, enabled, keepAliveEveryMinute: false);
+
+    public static void SetEnabled(
+        string taskName,
+        string exePath,
+        string? arguments,
+        bool enabled,
+        bool keepAliveEveryMinute)
     {
         if (string.IsNullOrWhiteSpace(exePath) || !OperatingSystem.IsWindows())
             return;
@@ -30,17 +37,8 @@ public static class AutostartHelper
             var argsXml = string.IsNullOrWhiteSpace(arguments)
                 ? ""
                 : $"<Arguments>{System.Security.SecurityElement.Escape(arguments)}</Arguments>";
-            var xml =
-                $"""
-                <?xml version="1.0" encoding="UTF-16"?>
-                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-                  <RegistrationInfo>
-                    <Description>Comunicador Interno — agente no logon e keep-alive</Description>
-                  </RegistrationInfo>
-                  <Triggers>
-                    <LogonTrigger>
-                      <Enabled>true</Enabled>
-                    </LogonTrigger>
+            var keepAliveTrigger = keepAliveEveryMinute
+                ? """
                     <CalendarTrigger>
                       <Repetition>
                         <Interval>PT1M</Interval>
@@ -52,6 +50,23 @@ public static class AutostartHelper
                         <DaysInterval>1</DaysInterval>
                       </ScheduleByDay>
                     </CalendarTrigger>
+                  """
+                : "";
+            var description = keepAliveEveryMinute
+                ? "Comunicador Interno — agente no logon e keep-alive"
+                : "Comunicador Interno — iniciar no logon";
+            var xml =
+                $"""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+                  <RegistrationInfo>
+                    <Description>{description}</Description>
+                  </RegistrationInfo>
+                  <Triggers>
+                    <LogonTrigger>
+                      <Enabled>true</Enabled>
+                    </LogonTrigger>
+                    {keepAliveTrigger}
                   </Triggers>
                   <Principals>
                     <Principal id="Author">

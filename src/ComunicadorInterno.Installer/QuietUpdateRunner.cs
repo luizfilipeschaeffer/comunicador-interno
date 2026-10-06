@@ -40,6 +40,9 @@ internal static class QuietUpdateRunner
                 if (UpdateDesktopIfNeeded("Admin", InstallEngine.AdminExeName,
                         "Comunicador Interno — Admin", InstallEngine.ExtractAdmin))
                     did = true;
+                // Remove keep-alive 1 min (reabria a janela via SingleInstanceGuard)
+                EnsureLogonOnlyAutostart("ComunicadorInternoAdmin",
+                    Path.Combine(AppSelfInstall.UserInstallDir("Admin"), InstallEngine.AdminExeName));
             }
 
             if (Wants(apps, "admin-simple") && InstallEngine.IsAdminSimpleInstalled())
@@ -47,6 +50,8 @@ internal static class QuietUpdateRunner
                 if (UpdateDesktopIfNeeded("AdminSimple", InstallEngine.AdminSimpleExeName,
                         "Comunicador Interno — Admin Simples", InstallEngine.ExtractAdminSimple))
                     did = true;
+                EnsureLogonOnlyAutostart("ComunicadorInternoAdminSimple",
+                    Path.Combine(AppSelfInstall.UserInstallDir("AdminSimple"), InstallEngine.AdminSimpleExeName));
             }
 
             if (did)
@@ -77,7 +82,8 @@ internal static class QuietUpdateRunner
         AutostartHelper.SetEnabled("ComunicadorInternoClient",
             InstallEngine.InstalledClientExePath, enabled: false);
         AutostartHelper.SetEnabled("ComunicadorInternoClient",
-            InstallEngine.InstalledClientExePath, arguments: "--agent", enabled: true);
+            InstallEngine.InstalledClientExePath, arguments: "--agent", enabled: true,
+            keepAliveEveryMinute: true);
 
         try { InstallEngine.EnsureClientOnMachinePath(); } catch { /* ignore */ }
 
@@ -101,8 +107,6 @@ internal static class QuietUpdateRunner
             return false;
 
         var processName = Path.GetFileNameWithoutExtension(exeName);
-        // Só relança se já estava aberto (ex.: Buscar atualização). Fechado = só troca o binário.
-        var wasRunning = InstallEngine.IsProcessRunning(processName);
 
         Directory.CreateDirectory(destDir);
         InstallEngine.KillByProcessName(processName);
@@ -110,9 +114,20 @@ internal static class QuietUpdateRunner
 
         File.Copy(extracted, dest, overwrite: true);
         DesktopShortcut.Ensure(shortcutName, dest);
-        if (wasRunning)
-            InstallEngine.LaunchExe(dest);
+        // Admin/Admin Simple: nunca relança — se estava aberto, o próprio app some;
+        // o usuário abre de novo. Evita janela “espontânea” após update/keep-alive.
         return true;
+    }
+
+    private static void EnsureLogonOnlyAutostart(string taskName, string exePath)
+    {
+        if (!File.Exists(exePath)) return;
+        try
+        {
+            AutostartHelper.SetEnabled(taskName, exePath, arguments: null, enabled: true,
+                keepAliveEveryMinute: false);
+        }
+        catch { /* best-effort */ }
     }
 
     private static bool PayloadDiffers(string installed, string payload)

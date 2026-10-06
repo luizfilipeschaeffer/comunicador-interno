@@ -207,7 +207,8 @@ internal static class ClientCli
             ClientServiceConstants.LegacyTaskName,
             ClientServiceConstants.InstalledExePath,
             arguments: "--agent",
-            enabled: true);
+            enabled: true,
+            keepAliveEveryMinute: true);
 
         ClientApplyTask.Ensure(ClientServiceConstants.InstalledExePath);
         ClientUpdateCheckTask.Ensure(ClientServiceConstants.InstalledExePath);
@@ -753,7 +754,8 @@ internal static class ClientCli
 
         AutostartHelper.SetEnabled(ClientServiceConstants.LegacyTaskName, installed, enabled: false);
         AutostartHelper.SetEnabled(
-            ClientServiceConstants.LegacyTaskName, installed, arguments: "--agent", enabled: true);
+            ClientServiceConstants.LegacyTaskName, installed, arguments: "--agent", enabled: true,
+            keepAliveEveryMinute: true);
         actions.Add("Tarefa de logon recriada");
 
         ClientApplyTask.Ensure(installed);
