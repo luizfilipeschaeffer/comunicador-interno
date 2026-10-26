@@ -25,10 +25,22 @@ public partial class App : System.Windows.Application
         }
 
         base.OnStartup(e);
-        var window = new MainWindow();
+        var background = (e.Args ?? []).Any(a =>
+            string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
+        var window = new MainWindow(startInBackground: background);
         MainWindow = window;
         _guard!.OnActivate = () => window.Dispatcher.Invoke(window.BringToFront);
-        window.Show();
+        if (background)
+        {
+            window.ShowInTaskbar = false;
+            window.WindowState = System.Windows.WindowState.Minimized;
+            window.Show();
+            window.Hide();
+        }
+        else
+        {
+            window.Show();
+        }
     }
 
     protected override void OnExit(System.Windows.ExitEventArgs e)

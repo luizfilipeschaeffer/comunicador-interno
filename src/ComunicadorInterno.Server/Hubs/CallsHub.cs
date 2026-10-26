@@ -218,12 +218,7 @@ public class CallsHub(
         if (!admin.Sector.IsAdmin)
             throw new HubException("Apenas o grupo ADM pode forçar update dos clients.");
 
-        var release = await db.AppReleases.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.App == "client");
-        if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
-            throw new HubException("Nenhum release de client registrado no servidor.");
-
-        var dto = new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256);
+        var dto = await BuildClientUpdateDtoAsync();
         await Clients.Others.SendAsync(HubEvents.UpdateAvailable, dto);
     }
 
@@ -247,15 +242,34 @@ public class CallsHub(
         if (!presence.IsOnline(targetPersonId) || target.ClientUninstalled)
             throw new HubException("Colaborador offline ou desinstalado — não é possível forçar update agora.");
 
-        var release = await db.AppReleases.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.App == "client");
-        if (release is null || string.IsNullOrWhiteSpace(release.PackagePath))
-            throw new HubException("Nenhum release de client registrado no servidor.");
-
-        var dto = new UpdateAvailableDto("client", release.Version, release.PackagePath, release.PackageSha256);
+        var dto = await BuildClientUpdateDtoAsync();
         await Clients.Group(GroupFor(targetPersonId)).SendAsync(HubEvents.UpdateAvailable, dto);
         presence.SetUpdateState(targetPersonId, "updating");
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, ToDto(target, online: true));
+    }
+
+    /// <summary>
+    /// PackagePath canônico = Install.exe no share (publish só deixa esse arquivo).
+    /// Aceita release antigo com path de Client.exe ausente.
+    /// </summary>
+    private async Task<UpdateAvailableDto> BuildClientUpdateDtoAsync()
+    {
+        var release = await db.AppReleases.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.App == "client");
+        if (release is null || string.IsNullOrWhiteSpace(release.Version))
+            throw new HubException("Nenhum release de client registrado no servidor.");
+
+        var packagePath = release.PackagePath?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(packagePath)
+            || packagePath.Contains("comunicador-hold", StringComparison.OrdinalIgnoreCase)
+            || (!packagePath.EndsWith("Install.exe", StringComparison.OrdinalIgnoreCase)
+                && !File.Exists(packagePath)))
+        {
+            packagePath = SilentInstallUpdate.ShareInstallExePath;
+        }
+
+        return new UpdateAvailableDto(
+            "client", release.Version, packagePath, release.PackageSha256);
     }
 
     private static void ApplyHardware(Person person, string machineId, string mac, string? ip, string? hostName)

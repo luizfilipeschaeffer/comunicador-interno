@@ -12,6 +12,10 @@ public sealed class HubClient : IAsyncDisposable
     public PersonDto? Me { get; private set; }
     public string? ServerUrl { get; private set; }
     public bool IsConnected => _hub?.State == HubConnectionState.Connected;
+
+    /// <summary>Define URL HTTP para APIs (ex. GetRelease) sem abrir o hub SignalR.</summary>
+    public void UseHttpBaseUrl(string httpBaseUrl) =>
+        ServerUrl = string.IsNullOrWhiteSpace(httpBaseUrl) ? null : httpBaseUrl.TrimEnd('/');
     public bool LastAvailable => _available;
 
     public event Action<CallEventDto>? IncomingCall;

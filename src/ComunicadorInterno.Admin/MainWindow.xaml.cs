@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<int, PersonCardVm> _people = new();
     private Forms.NotifyIcon? _tray;
     private bool _reallyExit;
+    private readonly bool _startInBackground;
     private string _connectionStatus = "desconectado";
     private SettingsWindow? _settingsWindow;
     private string _sideHistoryRange = "day";
@@ -33,8 +34,9 @@ public partial class MainWindow : Window
     private bool _sideHistoryTypeComboReady;
     private bool _sideHistorySectorComboReady;
 
-    public MainWindow()
+    public MainWindow(bool startInBackground = false)
     {
+        _startInBackground = startInBackground;
         InitializeComponent();
         _identity = LocalStore.Load(AppName);
         SectorList.ItemsSource = _sectors;
@@ -106,8 +108,13 @@ public partial class MainWindow : Window
 
         SetupPanel.Visibility = Visibility.Collapsed;
         HelloText.Text = $"Olá, {_identity.FullName}";
-        WindowState = WindowState.Normal;
-        Show();
+        if (_startInBackground)
+            StayInTray();
+        else
+        {
+            WindowState = WindowState.Normal;
+            Show();
+        }
 
         try
         {
@@ -126,6 +133,9 @@ public partial class MainWindow : Window
             LocalStore.Save(AppName, _identity);
             _ = RefreshVersionFooterAsync();
             _ = RefreshSideHistoryAsync();
+            _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+            if (_startInBackground)
+                StayInTray();
         }
         catch (Exception ex)
         {
@@ -134,6 +144,13 @@ public partial class MainWindow : Window
             Show();
             WindowState = WindowState.Normal;
         }
+    }
+
+    private void StayInTray()
+    {
+        ShowInTaskbar = false;
+        WindowState = WindowState.Minimized;
+        Hide();
     }
 
     private async Task<string?> ResolveServerUrlAsync()
@@ -794,7 +811,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: false);
+            await AdminSilentUpdater.TryUpdateAsync(_hub);
             await RefreshVersionFooterAsync();
         }
         catch { /* silencioso */ }
@@ -812,15 +829,10 @@ public partial class MainWindow : Window
             {
                 var release = await _hub.GetReleaseAsync("admin");
                 var exe = Environment.ProcessPath;
-                if (release is not null
-                    && !string.IsNullOrWhiteSpace(release.PackagePath)
-                    && System.IO.File.Exists(release.PackagePath)
-                    && !string.IsNullOrWhiteSpace(exe)
-                    && FileSha256.NeedsUpdate(
-                        release.PackageSha256, release.Version, exe, current))
+                if (ReleaseUpdate.LocalNeedsUpdate(release, exe, current))
                 {
                     updateAvailable = true;
-                    tip = $"Atualizar para {release.Version}";
+                    tip = $"Atualizar para {release!.Version}";
                 }
             }
         }
@@ -841,15 +853,10 @@ public partial class MainWindow : Window
     {
         try
         {
-            await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: true, reportUpToDate: true);
+            await AdminSilentUpdater.TryUpdateAsync(_hub);
             await RefreshVersionFooterAsync();
         }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                "Falha ao atualizar: " + HubError.Describe(ex),
-                "Comunicador Interno — Admin");
-        }
+        catch { /* silencioso */ }
     }
 
     private static Drawing.Icon LoadAppIcon()

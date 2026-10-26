@@ -23,9 +23,11 @@ public partial class MainWindow : Window
     private readonly Dictionary<int, PersonCardVm> _people = new();
     private Forms.NotifyIcon? _tray;
     private bool _reallyExit;
+    private readonly bool _startInBackground;
 
-    public MainWindow()
+    public MainWindow(bool startInBackground = false)
     {
+        _startInBackground = startInBackground;
         InitializeComponent();
         _identity = LocalStore.Load(AppName);
         SectorList.ItemsSource = _sectors;
@@ -94,8 +96,13 @@ public partial class MainWindow : Window
 
         SetupPanel.Visibility = Visibility.Collapsed;
         HelloText.Text = $"OLÁ, {_identity.FullName}".ToUpperInvariant();
-        WindowState = WindowState.Normal;
-        Show();
+        if (_startInBackground)
+            StayInTray();
+        else
+        {
+            WindowState = WindowState.Normal;
+            Show();
+        }
 
         try
         {
@@ -112,6 +119,8 @@ public partial class MainWindow : Window
             _identity.HostName = me.HostName ?? _identity.HostName;
             LocalStore.Save(AppName, _identity);
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+            if (_startInBackground)
+                StayInTray();
         }
         catch (Exception ex)
         {
@@ -120,6 +129,13 @@ public partial class MainWindow : Window
             Show();
             WindowState = WindowState.Normal;
         }
+    }
+
+    private void StayInTray()
+    {
+        ShowInTaskbar = false;
+        WindowState = WindowState.Minimized;
+        Hide();
     }
 
     private async Task<string?> ResolveServerUrlAsync()
@@ -464,7 +480,7 @@ public partial class MainWindow : Window
 
     private async Task CheckUpdateFromTrayAsync()
     {
-        try { await AdminSilentUpdater.TryUpdateAsync(_hub, askConfirm: false, reportUpToDate: false); }
+        try { await AdminSilentUpdater.TryUpdateAsync(_hub); }
         catch { /* silencioso */ }
     }
 

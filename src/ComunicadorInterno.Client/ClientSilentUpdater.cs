@@ -3,7 +3,8 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Tray / hub: dispara Install.exe --quiet --update --app client (sem UI).
+/// Tray / hub: update silencioso via Install.exe do UNC.
+/// Check voluntário respeita NeedsUpdate; UpdateAvailable (force Admin) sempre aplica.
 /// </summary>
 internal sealed class ClientSilentUpdater
 {
@@ -20,14 +21,20 @@ internal sealed class ClientSilentUpdater
     {
         if (!string.Equals(update.App, "client", StringComparison.OrdinalIgnoreCase))
             return;
-        SilentInstallUpdate.TryStart("client", update.PackagePath);
+        // Force do Admin: sempre aplica (refresh UNC dentro de TryStart)
+        SilentInstallUpdate.TryStart("client");
         _ = ReportUpdatingAsync();
     }
 
-    public Task CheckNowAsync()
+    public async Task CheckNowAsync()
     {
-        SilentInstallUpdate.TryStart("client");
-        return Task.CompletedTask;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_hub.ServerUrl))
+                return;
+            await ReleaseUpdate.TryQuietUpdateIfNeededAsync(_hub, "client");
+        }
+        catch { /* silencioso */ }
     }
 
     private async Task ReportUpdatingAsync()

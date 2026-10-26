@@ -6,7 +6,7 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Tarefa SYSTEM periódica: dispara Install.exe --quiet --update --app client (sem UI).
+/// Tarefa SYSTEM periódica: Client.exe --check-update (gate GetRelease + Install UNC).
 /// </summary>
 internal static class ClientUpdateCheckTask
 {
@@ -17,23 +17,27 @@ internal static class ClientUpdateCheckTask
         if (!OperatingSystem.IsWindows())
             return;
 
-        var installExe = SilentInstallUpdate.ResolveInstallExe()
-                         ?? SilentInstallUpdate.LocalInstallExePath;
-        // Se ainda não há Install local, a tarefa aponta para o share (resolve no Run)
-        var cmd = File.Exists(installExe)
-            ? installExe
-            : Path.Combine(SilentInstallUpdate.DefaultShareRoot, "Install.exe");
+        var cmd = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
+            ? exePath
+            : ClientServiceConstants.InstalledExePath;
+        if (!File.Exists(cmd))
+            cmd = Path.Combine(SilentInstallUpdate.DefaultShareRoot, "Install.exe");
+
+        var args = File.Exists(cmd) && cmd.EndsWith("Install.exe", StringComparison.OrdinalIgnoreCase)
+            ? "--quiet --update --app client"
+            : "--check-update";
 
         var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-upd-{Guid.NewGuid():N}.xml");
         try
         {
             var exeEsc = System.Security.SecurityElement.Escape(cmd);
+            var argsEsc = System.Security.SecurityElement.Escape(args);
             var xml =
                 $"""
                 <?xml version="1.0" encoding="UTF-16"?>
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
                   <RegistrationInfo>
-                    <Description>Comunicador Interno — update silencioso via Install.exe</Description>
+                    <Description>Comunicador Interno — update silencioso (check-update / Install UNC)</Description>
                   </RegistrationInfo>
                   <Triggers>
                     <TimeTrigger>
@@ -77,7 +81,7 @@ internal static class ClientUpdateCheckTask
                   <Actions Context="Author">
                     <Exec>
                       <Command>{exeEsc}</Command>
-                      <Arguments>--quiet --update --app client --local</Arguments>
+                      <Arguments>{argsEsc}</Arguments>
                     </Exec>
                   </Actions>
                 </Task>
@@ -90,17 +94,13 @@ internal static class ClientUpdateCheckTask
         {
             try { File.Delete(xmlPath); } catch { /* ignore */ }
         }
-
-        _ = exePath;
     }
 
     public static void RunNow(bool force = false)
     {
         _ = force;
-        // Prefere o launcher compartilhado (copia Install se preciso)
         if (SilentInstallUpdate.TryStart("client"))
             return;
-
         RunSchtasks($"/Run /TN \"{TaskName}\"");
     }
 

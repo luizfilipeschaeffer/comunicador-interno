@@ -26,6 +26,43 @@ function Assert-LastExitCode($step) {
     }
 }
 
+function Register-AppReleases {
+    param(
+        [string]$ServerUrl,
+        [string]$Version,
+        [string]$InstallPath,
+        [string]$PayloadDir
+    )
+    if (-not $ServerUrl -or -not (Test-Path -LiteralPath $InstallPath)) { return }
+
+    $map = @{
+        client        = "ComunicadorInterno.Client.exe"
+        admin         = "ComunicadorInterno.Admin.exe"
+        "admin-simple" = "ComunicadorInterno.AdminSimple.exe"
+    }
+    foreach ($app in $map.Keys) {
+        $payload = Join-Path $PayloadDir $map[$app]
+        $sha = ""
+        if (Test-Path -LiteralPath $payload) {
+            $sha = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
+        }
+        $body = @{
+            app           = $app
+            version       = $Version
+            packagePath   = $InstallPath
+            packageSha256 = $sha
+        } | ConvertTo-Json
+        try {
+            Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" `
+                -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 15 | Out-Null
+            Write-Host "  release/$app → $Version ($InstallPath)"
+        }
+        catch {
+            Write-Warning "Nao registrou release/$app em $ServerUrl : $($_.Exception.Message)"
+        }
+    }
+}
+
 function Read-PublishState {
     if (-not (Test-Path $statePath)) { return @{} }
     try {
@@ -265,6 +302,7 @@ foreach ($item in $selected) {
         Copy-Item -Path $srcExe -Destination $destExe -Force
         Write-Host "Share: $destExe"
         $publishedPaths += $destExe
+        Register-AppReleases -ServerUrl $serverUrl -Version $ver -InstallPath $destExe -PayloadDir $payloadDir
         if ($head) { $state['Installer'] = $head }
         continue
     }

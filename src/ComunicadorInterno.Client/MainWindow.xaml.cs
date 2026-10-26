@@ -210,6 +210,8 @@ public partial class MainWindow : Window
                     release.PackageSha256, release.Version, current, AppVersion.Current);
 
             await _hub.ReportUpdateStateAsync(id, outdated ? "outdated" : "ok", ct);
+            if (outdated && _updater is not null)
+                _ = _updater.CheckNowAsync();
         }
         catch
         {

@@ -129,8 +129,18 @@ internal static class QuietUpdateRunner
 
         File.Copy(extracted, dest, overwrite: true);
         DesktopShortcut.Ensure(shortcutName, dest);
-        // Admin/Admin Simple: nunca relança — se estava aberto, o próprio app some;
-        // o usuário abre de novo. Evita janela “espontânea” após update/keep-alive.
+        // Relança só na bandeja (--background) — update imperceptível, sem janela na frente.
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = dest,
+                Arguments = "--background",
+                UseShellExecute = true,
+                WorkingDirectory = destDir
+            });
+        }
+        catch { /* best-effort */ }
         return true;
     }
 
