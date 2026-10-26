@@ -4,11 +4,11 @@
     <Application.Resources>
         <SolidColorBrush x:Key="BgBrush" Color="#F4F6F9"/>
         <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="OnlineCardBrush" Color="#E6F7EF"/>
+        <SolidColorBrush x:Key="OnlineCardBrush" Color="#2DD4BF"/>
         <SolidColorBrush x:Key="InputBrush" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#2F6FED"/>
-        <SolidColorBrush x:Key="OnlineBrush" Color="#0D9F6E"/>
-        <SolidColorBrush x:Key="OfflineBrush" Color="#7A8799"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#0066FF"/>
+        <SolidColorBrush x:Key="OnlineBrush" Color="#00C853"/>
+        <SolidColorBrush x:Key="OfflineBrush" Color="#90A4AE"/>
         <SolidColorBrush x:Key="TextBrush" Color="#1A2332"/>
         <SolidColorBrush x:Key="MutedBrush" Color="#5B6B7C"/>
         <SolidColorBrush x:Key="BorderBrush" Color="#D5DCE6"/>

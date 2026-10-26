@@ -98,7 +98,7 @@
                                                     <StackPanel>
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
-                                                                       Foreground="#E6B422" Margin="0,0,6,0"
+                                                                       Foreground="#FFB300" Margin="0,0,6,0"
                                                                        VerticalAlignment="Center"
                                                                        Visibility="{Binding FavoriteGlyphVisibility}"/>
                                                             <TextBlock Text="{Binding DisplayName}" FontSize="18" FontWeight="SemiBold"

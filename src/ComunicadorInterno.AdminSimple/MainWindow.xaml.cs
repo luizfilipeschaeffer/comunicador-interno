@@ -576,13 +576,14 @@ public sealed class SectorGroupVm(string name, bool isFavorites = false) : INoti
 
 public sealed class PersonCardVm : INotifyPropertyChanged
 {
+    // Cores de estado bem saturadas (offline branco × online teal × espera laranja × respondido azul).
     private static readonly SolidColorBrush OfflineCard = BrushFromHex("#FFFFFF");
-    private static readonly SolidColorBrush OnlineCard = BrushFromHex("#E6F7EF");
-    private static readonly SolidColorBrush WaitingCard = BrushFromHex("#F5C542");
-    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#2F6FED");
+    private static readonly SolidColorBrush OnlineCard = BrushFromHex("#2DD4BF");
+    private static readonly SolidColorBrush WaitingCard = BrushFromHex("#FF9500");
+    private static readonly SolidColorBrush AnsweredCard = BrushFromHex("#0066FF");
     private static readonly SolidColorBrush LightText = BrushFromHex("#F2F5F9");
     private static readonly SolidColorBrush DarkText = BrushFromHex("#1A2332");
-    private static readonly SolidColorBrush UninstalledText = BrushFromHex("#B45309");
+    private static readonly SolidColorBrush UninstalledText = BrushFromHex("#E65100");
     private static readonly SolidColorBrush OfflineText = BrushFromHex("#5B6B7C");
 
     private bool _isOnline;

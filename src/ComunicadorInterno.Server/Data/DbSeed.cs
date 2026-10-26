@@ -237,6 +237,17 @@ public static class DbSeed
                 {
                     new { label = "Ok, abrindo", color = "#2ECC71" }
                 }, JsonOptions)
+            },
+            new MessageTemplate
+            {
+                Code = "entrega",
+                Title = "Chegou entrega para você",
+                Body = "Chegou uma entrega para você.",
+                BackgroundHex = "#3D2A1A",
+                ResponsesJson = JsonSerializer.Serialize(new[]
+                {
+                    new { label = "OK, ESTOU INDO", color = "#2ECC71" }
+                }, JsonOptions)
             }
         };
 
