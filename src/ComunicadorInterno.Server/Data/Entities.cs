@@ -14,6 +14,10 @@ public class Person
 {
     public int Id { get; set; }
     public string FullName { get; set; } = "";
+    /// <summary>Apelido opcional — AdminSimple usa no card quando preenchido.</summary>
+    public string? Nickname { get; set; }
+    /// <summary>Ramal telefônico opcional — exibido no Admin conforme preferência local.</summary>
+    public string? Extension { get; set; }
     public string MachineId { get; set; } = "";
     public string MacAddress { get; set; } = "";
     public string? LastIpAddress { get; set; }

@@ -10,13 +10,15 @@ namespace ComunicadorInterno.Admin;
 public partial class EditNameDialog : Window
 {
     public string ResultName { get; private set; } = "";
+    public string ResultNickname { get; private set; } = "";
+    public string ResultExtension { get; private set; } = "";
 
-    public EditNameDialog(string currentName)
+    public EditNameDialog(string currentName, string? currentNickname = null, string? currentExtension = null)
     {
         Title = "Editar nome";
         Width = 420;
         SizeToContent = SizeToContent.Height;
-        MinHeight = 200;
+        MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         Background = (System.Windows.Media.Brush)FindResource("BgBrush");
@@ -30,15 +32,51 @@ public partial class EditNameDialog : Window
             Margin = new Thickness(0, 0, 0, 8)
         });
 
-        var box = new WpfTextBox
+        var nameBox = new WpfTextBox
         {
             Text = currentName,
             Height = 36,
             FontSize = 16,
             Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 16)
+        };
+        root.Children.Add(nameBox);
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "Apelido (opcional)",
+            FontSize = 14,
+            Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        var nickBox = new WpfTextBox
+        {
+            Text = currentNickname ?? "",
+            Height = 36,
+            FontSize = 16,
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 16)
+        };
+        root.Children.Add(nickBox);
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "Ramal (opcional)",
+            FontSize = 14,
+            Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush"),
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        var extBox = new WpfTextBox
+        {
+            Text = currentExtension ?? "",
+            Height = 36,
+            FontSize = 16,
+            Padding = new Thickness(8, 6, 8, 6),
             Margin = new Thickness(0, 0, 0, 20)
         };
-        root.Children.Add(box);
+        root.Children.Add(extBox);
 
         var buttons = new StackPanel
         {
@@ -67,12 +105,14 @@ public partial class EditNameDialog : Window
         };
         ok.Click += (_, _) =>
         {
-            ResultName = box.Text.Trim();
+            ResultName = nameBox.Text.Trim();
             if (ResultName.Length < 2)
             {
                 System.Windows.MessageBox.Show(this, "Informe um nome com pelo menos 2 caracteres.", Title);
                 return;
             }
+            ResultNickname = nickBox.Text.Trim();
+            ResultExtension = extBox.Text.Trim();
             DialogResult = true;
             Close();
         };
@@ -82,8 +122,8 @@ public partial class EditNameDialog : Window
         Content = root;
         Loaded += (_, _) =>
         {
-            box.Focus();
-            box.SelectAll();
+            nameBox.Focus();
+            nameBox.SelectAll();
         };
     }
 }

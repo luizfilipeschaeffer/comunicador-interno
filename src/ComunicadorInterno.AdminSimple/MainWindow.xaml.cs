@@ -93,7 +93,7 @@ public partial class MainWindow : Window
         }
 
         SetupPanel.Visibility = Visibility.Collapsed;
-        HelloText.Text = $"Olá, {_identity.FullName}";
+        HelloText.Text = $"OLÁ, {_identity.FullName}".ToUpperInvariant();
         WindowState = WindowState.Normal;
         Show();
 
@@ -185,7 +185,7 @@ public partial class MainWindow : Window
             LocalStore.Save(AppName, _identity);
             ApplyAutostart(true);
 
-            HelloText.Text = $"Olá, {me.FullName}";
+            HelloText.Text = $"OLÁ, {me.FullName}".ToUpperInvariant();
             SetupPanel.Visibility = Visibility.Collapsed;
             WindowState = WindowState.Normal;
             Show();
@@ -270,10 +270,7 @@ public partial class MainWindow : Window
                      .GroupBy(p => new { p.SectorId, p.SectorName }))
         {
             var sectorVm = new SectorGroupVm(group.Key.SectorName);
-            foreach (var p in group
-                         .OrderByDescending(x => x.IsAvailable)
-                         .ThenByDescending(x => x.IsOnline)
-                         .ThenBy(x => x.FullName))
+            foreach (var p in group.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase))
                 sectorVm.People.Add(_people[p.Id]);
             _sectors.Add(sectorVm);
         }
@@ -538,11 +535,27 @@ public partial class MainWindow : Window
     }
 }
 
-public sealed class SectorGroupVm(string name, bool isFavorites = false)
+public sealed class SectorGroupVm(string name, bool isFavorites = false) : INotifyPropertyChanged
 {
+    private bool _isExpanded = true;
+
     public string Name { get; } = name;
+    public string DisplayName => Name.ToUpperInvariant();
     public bool IsFavorites { get; } = isFavorites;
     public ObservableCollection<PersonCardVm> People { get; } = [];
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded == value) return;
+            _isExpanded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public sealed class PersonCardVm : INotifyPropertyChanged
@@ -559,6 +572,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private bool _isOnline;
     private bool _isAvailable;
     private string _fullName;
+    private string? _nickname;
+    private string? _extension;
     private string _sectorName;
     private bool _isAdmin;
     private bool _isManager;
@@ -579,6 +594,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     {
         Id = dto.Id;
         _fullName = dto.FullName;
+        _nickname = string.IsNullOrWhiteSpace(dto.Nickname) ? null : dto.Nickname.Trim();
+        _extension = string.IsNullOrWhiteSpace(dto.Extension) ? null : dto.Extension.Trim();
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
         _isManager = dto.IsManager;
@@ -597,6 +614,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public int SectorId { get; private set; }
     public string SectorName => _sectorName;
     public string FullName => _fullName;
+    public string DisplayName =>
+        (!string.IsNullOrWhiteSpace(_nickname) ? _nickname! : _fullName).ToUpperInvariant();
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
     public bool IsManager => _isManager;
@@ -682,7 +701,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public Visibility PresenceLabelVisibility =>
         string.Equals(_updateState, "uninstalled", StringComparison.Ordinal)
-        || (_isOnline && !_isAvailable)
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -711,8 +729,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _waiting = false;
         _answered = true;
         var who = !string.IsNullOrWhiteSpace(status.ResponderName) ? status.ResponderName! : _fullName;
-        _responseHeader = $"{who} respondeu:";
-        _responseBody = !string.IsNullOrWhiteSpace(status.Response) ? status.Response! : "Respondido";
+        _responseHeader = $"{who} respondeu:".ToUpperInvariant();
+        _responseBody = (!string.IsNullOrWhiteSpace(status.Response) ? status.Response! : "Respondido")
+            .ToUpperInvariant();
         OnPropertyChanged(nameof(ResponseHeader));
         OnPropertyChanged(nameof(ResponseBody));
         OnPropertyChanged(nameof(ResponseVisible));
@@ -747,6 +766,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public void Update(PersonDto dto)
     {
         _fullName = dto.FullName;
+        _nickname = string.IsNullOrWhiteSpace(dto.Nickname) ? null : dto.Nickname.Trim();
+        _extension = string.IsNullOrWhiteSpace(dto.Extension) ? null : dto.Extension.Trim();
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
         _isManager = dto.IsManager;
@@ -761,6 +782,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(IsAvailable));
         OnPropertyChanged(nameof(FullName));
+        OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(SectorName));
         RefreshPresenceLabel();
         NotifyChrome();
@@ -768,7 +790,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public PersonDto ToDto() =>
         new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
-            _lastIp, _hostName, IsManager, IsAvailable);
+            _lastIp, _hostName, IsManager, IsAvailable, _nickname, _extension);
 
     private void RefreshPresenceLabel() =>
         PresenceLabel = PresenceText(_isOnline, _isAvailable, _updateState);
@@ -782,10 +804,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private static string PresenceText(bool online, bool available, string? updateState) =>
         updateState switch
         {
-            "uninstalled" => "Desinstalado",
-            _ when online && available => "Online",
-            _ when online => "Online · indisponível",
-            _ => "Offline"
+            "uninstalled" => "DESINSTALADO",
+            _ when online => "ONLINE",
+            _ => "OFFLINE"
         };
 
     public event PropertyChangedEventHandler? PropertyChanged;

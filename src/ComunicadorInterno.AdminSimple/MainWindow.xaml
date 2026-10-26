@@ -16,19 +16,20 @@
 
         <Border x:Name="SetupPanel" Grid.RowSpan="2" Background="{StaticResource BgBrush}" Visibility="Collapsed" Panel.ZIndex="10">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="480">
-                <TextBlock Text="Comunicador Interno — Admin Simples" FontSize="28" FontWeight="SemiBold"
+                <TextBlock Text="COMUNICADOR INTERNO — ADMIN SIMPLES" FontSize="28" FontWeight="SemiBold"
                            Foreground="{StaticResource TextBrush}" Margin="0,0,0,8"/>
-                <TextBlock Text="Cadastro do dono/diretor (setor ADM)" FontSize="16"
+                <TextBlock Text="CADASTRO DO DONO/DIRETOR (SETOR ADM)" FontSize="16"
                            Foreground="{StaticResource MutedBrush}" Margin="0,0,0,24"/>
-                <TextBlock Text="Servidor" FontSize="15" Foreground="{StaticResource MutedBrush}"/>
+                <TextBlock Text="SERVIDOR" FontSize="15" Foreground="{StaticResource MutedBrush}"/>
                 <ComboBox x:Name="ServerCombo" Margin="0,6,0,14" Height="40" FontSize="16"/>
-                <TextBlock Text="Nome completo" FontSize="15" Foreground="{StaticResource MutedBrush}"/>
-                <TextBox x:Name="NameBox" Margin="0,6,0,14" Height="40" Padding="8,6" FontSize="16"/>
-                <TextBlock Text="Setor" FontSize="15" Foreground="{StaticResource MutedBrush}"/>
+                <TextBlock Text="NOME COMPLETO" FontSize="15" Foreground="{StaticResource MutedBrush}"/>
+                <TextBox x:Name="NameBox" Margin="0,6,0,14" Height="40" Padding="8,6" FontSize="16"
+                         CharacterCasing="Upper"/>
+                <TextBlock Text="SETOR" FontSize="15" Foreground="{StaticResource MutedBrush}"/>
                 <TextBox Text="ADM" IsReadOnly="True" Margin="0,6,0,18" Height="40" Padding="8,6" FontSize="16"
                          Background="{StaticResource InputBrush}" Foreground="{StaticResource TextBrush}"
                          BorderBrush="{StaticResource BorderBrush}"/>
-                <Button Content="Entrar" Height="44" FontSize="17" Click="Register_Click"
+                <Button Content="ENTRAR" Height="44" FontSize="17" Click="Register_Click"
                         Background="{StaticResource AccentBrush}" Foreground="White" BorderThickness="0"/>
                 <TextBlock x:Name="SetupStatus" Margin="0,14,0,0" FontSize="15"
                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
@@ -46,10 +47,14 @@
             <ItemsControl x:Name="SectorList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel Margin="0,0,0,22">
-                            <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextBrush}" Margin="0,0,0,10"/>
-                            <ItemsControl ItemsSource="{Binding People}">
+                        <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
+                                  Margin="0,0,0,14"
+                                  ExpandDirection="Down">
+                            <Expander.Header>
+                                <TextBlock Text="{Binding DisplayName}" FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextBrush}" Margin="4,2"/>
+                            </Expander.Header>
+                            <ItemsControl ItemsSource="{Binding People}" Margin="8,10,0,0">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel/>
@@ -57,16 +62,28 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border MinWidth="220" MinHeight="72" Margin="0,0,12,12" Padding="20,18" CornerRadius="12"
+                                        <Border Width="260" Height="110" Margin="0,0,12,12" Padding="18,16" CornerRadius="12"
                                                 Background="{Binding CardBackground}"
                                                 BorderBrush="{StaticResource BorderBrush}"
                                                 BorderThickness="1"
                                                 Cursor="Hand"
                                                 MouseLeftButtonUp="PersonCard_Click"
                                                 Tag="{Binding}">
-                                            <StackPanel>
+                                            <DockPanel LastChildFill="True">
+                                                <StackPanel DockPanel.Dock="Bottom"
+                                                            Visibility="{Binding ResponseVisible}">
+                                                    <TextBlock Text="{Binding ResponseHeader}" FontSize="12" FontWeight="SemiBold"
+                                                               Foreground="{Binding PrimaryTextBrush}"
+                                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                               MaxHeight="18"/>
+                                                    <TextBlock Text="{Binding ResponseBody}" FontSize="14" FontWeight="SemiBold"
+                                                               Foreground="{Binding PrimaryTextBrush}"
+                                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                               MaxHeight="36"/>
+                                                </StackPanel>
                                                 <DockPanel>
-                                                    <Ellipse Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                    <Ellipse Width="14" Height="14" VerticalAlignment="Top" Margin="0,4,12,0"
+                                                             DockPanel.Dock="Left">
                                                         <Ellipse.Style>
                                                             <Style TargetType="Ellipse">
                                                                 <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
@@ -78,44 +95,40 @@
                                                             </Style>
                                                         </Ellipse.Style>
                                                     </Ellipse>
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
-                                                                   Foreground="#E6B422" Margin="0,0,6,0"
-                                                                   VerticalAlignment="Center"
-                                                                   Visibility="{Binding FavoriteGlyphVisibility}"/>
-                                                        <TextBlock Text="{Binding FullName}" FontSize="22" FontWeight="SemiBold"
-                                                                   Foreground="{Binding PrimaryTextBrush}"
-                                                                   TextWrapping="Wrap" VerticalAlignment="Center"
-                                                                   Cursor="Hand">
-                                                            <TextBlock.ContextMenu>
-                                                                <ContextMenu DataContext="{Binding Path=PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                                                    <MenuItem Header="Forçar atualização"
-                                                                              Click="ForceClientUpdate_Click"/>
-                                                                    <MenuItem Header="{Binding FavoriteMenuHeader}"
-                                                                              Click="ToggleFavorite_Click"/>
-                                                                </ContextMenu>
-                                                            </TextBlock.ContextMenu>
-                                                        </TextBlock>
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
+                                                                       Foreground="#E6B422" Margin="0,0,6,0"
+                                                                       VerticalAlignment="Center"
+                                                                       Visibility="{Binding FavoriteGlyphVisibility}"/>
+                                                            <TextBlock Text="{Binding DisplayName}" FontSize="18" FontWeight="SemiBold"
+                                                                       Foreground="{Binding PrimaryTextBrush}"
+                                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                                       MaxHeight="48"
+                                                                       VerticalAlignment="Center"
+                                                                       Cursor="Hand">
+                                                                <TextBlock.ContextMenu>
+                                                                    <ContextMenu DataContext="{Binding Path=PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                                        <MenuItem Header="Forçar atualização"
+                                                                                  Click="ForceClientUpdate_Click"/>
+                                                                        <MenuItem Header="{Binding FavoriteMenuHeader}"
+                                                                                  Click="ToggleFavorite_Click"/>
+                                                                    </ContextMenu>
+                                                                </TextBlock.ContextMenu>
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding PresenceLabel}" FontSize="12"
+                                                                   Foreground="{Binding PresenceTextBrush}"
+                                                                   Margin="0,4,0,0"
+                                                                   Visibility="{Binding PresenceLabelVisibility}"/>
                                                     </StackPanel>
                                                 </DockPanel>
-                                                <TextBlock Text="{Binding PresenceLabel}" FontSize="12"
-                                                           Foreground="{Binding PresenceTextBrush}"
-                                                           Margin="26,4,0,0"
-                                                           Visibility="{Binding PresenceLabelVisibility}"/>
-                                                <TextBlock Text="{Binding ResponseHeader}" FontSize="14" FontWeight="SemiBold"
-                                                           Foreground="{Binding PrimaryTextBrush}"
-                                                           Margin="0,12,0,0" TextWrapping="Wrap"
-                                                           Visibility="{Binding ResponseVisible}"/>
-                                                <TextBlock Text="{Binding ResponseBody}" FontSize="18" FontWeight="SemiBold"
-                                                           Foreground="{Binding PrimaryTextBrush}"
-                                                           Margin="0,4,0,0" TextWrapping="Wrap"
-                                                           Visibility="{Binding ResponseVisible}"/>
-                                            </StackPanel>
+                                            </DockPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </StackPanel>
+                        </Expander>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

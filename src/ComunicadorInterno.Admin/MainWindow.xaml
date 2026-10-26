@@ -238,6 +238,16 @@
                                                                         </TextBlock.ContextMenu>
                                                                     </TextBlock>
                                                                 </StackPanel>
+                                                                <TextBlock Text="{Binding NicknameLabel}" FontSize="13"
+                                                                           Foreground="{Binding MutedTextBrush}"
+                                                                           Margin="0,4,0,0" Opacity="0.9"
+                                                                           TextAlignment="Center" TextWrapping="Wrap"
+                                                                           Visibility="{Binding NicknameVisibility}"/>
+                                                                <TextBlock Text="{Binding ExtensionLabel}" FontSize="12"
+                                                                           Foreground="{Binding MutedTextBrush}"
+                                                                           Margin="0,4,0,0" Opacity="0.9"
+                                                                           TextAlignment="Center" TextWrapping="Wrap"
+                                                                           Visibility="{Binding ExtensionVisibility}"/>
                                                                 <TextBlock Text="{Binding EquipmentLabel}" FontSize="11"
                                                                            Foreground="{Binding MutedTextBrush}"
                                                                            Margin="0,6,0,0" Opacity="0.85"

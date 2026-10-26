@@ -364,6 +364,52 @@ public class CallsHub(
         return dto;
     }
 
+    public async Task<PersonDto> SetPersonNickname(int personId, string? nickname, int byAdminPersonId)
+    {
+        var admin = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Administrador não encontrado.");
+
+        if (!admin.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode editar apelidos.");
+
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
+            ?? throw new HubException("Colaborador não encontrado.");
+
+        var trimmed = (nickname ?? "").Trim();
+        person.Nickname = trimmed.Length == 0 ? null : trimmed;
+        person.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+
+        var dto = ToDto(person, presence.IsOnline(person.Id));
+        await Clients.All.SendAsync(HubEvents.PersonUpserted, dto);
+        return dto;
+    }
+
+    public async Task<PersonDto> SetPersonExtension(int personId, string? extension, int byAdminPersonId)
+    {
+        var admin = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Administrador não encontrado.");
+
+        if (!admin.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode editar ramais.");
+
+        var person = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
+            ?? throw new HubException("Colaborador não encontrado.");
+
+        var trimmed = (extension ?? "").Trim();
+        person.Extension = trimmed.Length == 0 ? null : trimmed;
+        person.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+
+        var dto = ToDto(person, presence.IsOnline(person.Id));
+        await Clients.All.SendAsync(HubEvents.PersonUpserted, dto);
+        return dto;
+    }
+
     public async Task<CallEventDto> SendCall(SendCallRequest request)
     {
         var from = await db.People.Include(p => p.Sector)
@@ -748,7 +794,8 @@ public class CallsHub(
         return new(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector?.Name ?? "", p.Sector?.IsAdmin ?? false,
             effectivelyOnline, presence.GetAppVersion(p.Id), updateState,
             p.LastIpAddress, p.HostName, p.IsManager,
-            effectivelyOnline && presence.IsAvailable(p.Id));
+            effectivelyOnline && presence.IsAvailable(p.Id),
+            p.Nickname, p.Extension);
     }
 
     private static string GroupFor(int personId) => $"person:{personId}";

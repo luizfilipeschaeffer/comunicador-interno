@@ -438,13 +438,15 @@ public partial class MainWindow : Window
         if (card is null || _identity.PersonId is not int adminId)
             return;
 
-        var dialog = new EditNameDialog(card.FullName) { Owner = this };
+        var dialog = new EditNameDialog(card.FullName, card.Nickname, card.Extension) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
         try
         {
             var updated = await _hub.RenamePersonAsync(card.Id, dialog.ResultName, adminId);
+            updated = await _hub.SetPersonNicknameAsync(card.Id, dialog.ResultNickname, adminId);
+            updated = await _hub.SetPersonExtensionAsync(card.Id, dialog.ResultExtension, adminId);
             UpsertPerson(updated);
             if (updated.Id == _identity.PersonId)
             {
@@ -937,7 +939,8 @@ public partial class MainWindow : Window
 
     private void ApplyGridDisplayPrefs()
     {
-        PersonCardVm.SetGridDisplayPrefs(_identity.ShowEquipmentOnGrid, _identity.ShowClientVersionOnGrid);
+        PersonCardVm.SetGridDisplayPrefs(
+            _identity.ShowEquipmentOnGrid, _identity.ShowClientVersionOnGrid, _identity.ShowExtensionOnGrid);
         foreach (var card in _people.Values)
             card.NotifyGridDisplayChanged();
     }
@@ -982,6 +985,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _detailLabel = "";
     private string _presenceLabel;
     private string _fullName;
+    private string? _nickname;
+    private string? _extension;
     private string _sectorName;
     private bool _isAdmin;
     private bool _isManager;
@@ -996,23 +1001,28 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private System.Windows.Threading.DispatcherTimer? _statusClearTimer;
     private static bool _showEquipmentOnGrid;
     private static bool _showClientVersionOnGrid;
+    private static bool _showExtensionOnGrid;
 
-    public static void SetGridDisplayPrefs(bool showEquipment, bool showClientVersion)
+    public static void SetGridDisplayPrefs(bool showEquipment, bool showClientVersion, bool showExtension)
     {
         _showEquipmentOnGrid = showEquipment;
         _showClientVersionOnGrid = showClientVersion;
+        _showExtensionOnGrid = showExtension;
     }
 
     public void NotifyGridDisplayChanged()
     {
         OnPropertyChanged(nameof(EquipmentVisibility));
         OnPropertyChanged(nameof(VersionVisibility));
+        OnPropertyChanged(nameof(ExtensionVisibility));
     }
 
     public PersonCardVm(PersonDto dto)
     {
         Id = dto.Id;
         _fullName = dto.FullName;
+        _nickname = NullIfEmpty(dto.Nickname);
+        _extension = NullIfEmpty(dto.Extension);
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
         _isManager = dto.IsManager;
@@ -1033,7 +1043,18 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public int SectorId { get; private set; }
     public string SectorName => _sectorName;
     public string FullName => _fullName;
+    public string? Nickname => _nickname;
+    public string? Extension => _extension;
     public string DisplayName => _fullName.ToUpperInvariant();
+    public string NicknameLabel => _nickname ?? "";
+    public Visibility NicknameVisibility =>
+        !string.IsNullOrWhiteSpace(_nickname) ? Visibility.Visible : Visibility.Collapsed;
+    public string ExtensionLabel =>
+        string.IsNullOrWhiteSpace(_extension) ? "" : $"Ramal {_extension}";
+    public Visibility ExtensionVisibility =>
+        _showExtensionOnGrid && !string.IsNullOrWhiteSpace(_extension)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     public string MachineId => _machineId;
     public bool IsAdmin => _isAdmin;
     public bool IsManager => _isManager;
@@ -1070,6 +1091,9 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         _showEquipmentOnGrid && EquipmentLabel.Length > 0
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+    private static string? NullIfEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public System.Windows.Media.Brush CardBodyBackground =>
         _isOnline ? OnlineCard : OfflineCard;
@@ -1297,6 +1321,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public void Update(PersonDto dto)
     {
         _fullName = dto.FullName;
+        _nickname = NullIfEmpty(dto.Nickname);
+        _extension = NullIfEmpty(dto.Extension);
         _sectorName = dto.SectorName;
         _isAdmin = dto.IsAdmin;
         _isManager = dto.IsManager;
@@ -1311,7 +1337,13 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(IsAvailable));
         OnPropertyChanged(nameof(FullName));
+        OnPropertyChanged(nameof(Nickname));
+        OnPropertyChanged(nameof(Extension));
         OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(NicknameLabel));
+        OnPropertyChanged(nameof(NicknameVisibility));
+        OnPropertyChanged(nameof(ExtensionLabel));
+        OnPropertyChanged(nameof(ExtensionVisibility));
         OnPropertyChanged(nameof(SectorName));
         OnPropertyChanged(nameof(IsManager));
         OnPropertyChanged(nameof(ManagerBadgeVisibility));
@@ -1325,7 +1357,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public PersonDto ToDto() =>
         new(Id, FullName, MachineId, SectorId, SectorName, IsAdmin, IsOnline, _appVersion, _updateState,
-            _lastIp, _hostName, IsManager, IsAvailable);
+            _lastIp, _hostName, IsManager, IsAvailable, Nickname, Extension);
 
     private void RefreshPresenceLabel() =>
         PresenceLabel = PresenceText(_isOnline, _isAvailable, _updateState);

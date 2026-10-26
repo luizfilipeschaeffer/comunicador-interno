@@ -54,7 +54,7 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
         var available = online && presence.IsAvailable(p.Id);
         return new PersonDto(p.Id, p.FullName, p.MachineId, p.SectorId, p.Sector.Name, p.Sector.IsAdmin,
             online, presence.GetAppVersion(p.Id), updateState,
-            p.LastIpAddress, p.HostName, p.IsManager, available);
+            p.LastIpAddress, p.HostName, p.IsManager, available, p.Nickname, p.Extension);
     }));
 });
 

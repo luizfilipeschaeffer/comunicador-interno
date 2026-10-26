@@ -140,7 +140,8 @@ public sealed class HubClient : IAsyncDisposable
         {
             Me = new PersonDto(personId, Me?.FullName ?? "", Me?.MachineId ?? "", Me?.SectorId ?? 0,
                 Me?.SectorName ?? "", Me?.IsAdmin ?? false, true, _appVersion, Me?.UpdateState,
-                Me?.LastIpAddress, Me?.HostName, Me?.IsManager ?? false, available);
+                Me?.LastIpAddress, Me?.HostName, Me?.IsManager ?? false, available,
+                Me?.Nickname, Me?.Extension);
         }
         else
         {
@@ -211,6 +212,18 @@ public sealed class HubClient : IAsyncDisposable
     {
         EnsureHub();
         return _hub!.InvokeAsync<PersonDto>("RenamePerson", personId, newFullName, byAdminPersonId, cancellationToken: ct);
+    }
+
+    public Task<PersonDto> SetPersonNicknameAsync(int personId, string? nickname, int byAdminPersonId, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync<PersonDto>("SetPersonNickname", personId, nickname, byAdminPersonId, cancellationToken: ct);
+    }
+
+    public Task<PersonDto> SetPersonExtensionAsync(int personId, string? extension, int byAdminPersonId, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync<PersonDto>("SetPersonExtension", personId, extension, byAdminPersonId, cancellationToken: ct);
     }
 
     public Task<CallEventDto> SendCallAsync(SendCallRequest request, CancellationToken ct = default)

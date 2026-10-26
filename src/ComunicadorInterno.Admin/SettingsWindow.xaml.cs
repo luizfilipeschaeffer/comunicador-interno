@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         AutostartCheck.IsChecked = identity.StartWithWindows;
         ShowEquipmentCheck.IsChecked = identity.ShowEquipmentOnGrid;
         ShowVersionCheck.IsChecked = identity.ShowClientVersionOnGrid;
+        ShowExtensionCheck.IsChecked = identity.ShowExtensionOnGrid;
         _ready = true;
     }
 
@@ -46,6 +47,7 @@ public partial class SettingsWindow : Window
         if (!_ready) return;
         _identity.ShowEquipmentOnGrid = ShowEquipmentCheck.IsChecked == true;
         _identity.ShowClientVersionOnGrid = ShowVersionCheck.IsChecked == true;
+        _identity.ShowExtensionOnGrid = ShowExtensionCheck.IsChecked == true;
         LocalStore.Save(_appName, _identity);
         _applyGridDisplay();
     }
