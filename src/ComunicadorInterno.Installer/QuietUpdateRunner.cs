@@ -50,8 +50,14 @@ internal static class QuietUpdateRunner
                 if (UpdateDesktopIfNeeded("AdminSimple", InstallEngine.AdminSimpleExeName,
                         "Comunicador Interno — Admin Simples", InstallEngine.ExtractAdminSimple))
                     did = true;
-                EnsureLogonOnlyAutostart("ComunicadorInternoAdminSimple",
-                    Path.Combine(AppSelfInstall.UserInstallDir("AdminSimple"), InstallEngine.AdminSimpleExeName));
+                // AdminSimple não inicia com o Windows
+                try
+                {
+                    AutostartHelper.SetEnabled("ComunicadorInternoAdminSimple",
+                        Path.Combine(AppSelfInstall.UserInstallDir("AdminSimple"), InstallEngine.AdminSimpleExeName),
+                        enabled: false);
+                }
+                catch { /* best-effort */ }
             }
 
             if (did)

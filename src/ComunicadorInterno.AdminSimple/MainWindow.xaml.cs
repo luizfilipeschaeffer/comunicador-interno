@@ -54,8 +54,8 @@ public partial class MainWindow : Window
 
     private async Task BootstrapAsync()
     {
-        _identity.StartWithWindows = true;
-        ApplyAutostart(true);
+        _identity.StartWithWindows = false;
+        ApplyAutostart(false);
         LocalStore.EnsureHardwareIdentity(_identity);
         LocalStore.Save(AppName, _identity);
 
@@ -197,9 +197,9 @@ public partial class MainWindow : Window
             _identity.PersonId = me.Id;
             _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
             _identity.HostName = me.HostName ?? _identity.HostName;
-            _identity.StartWithWindows = true;
+            _identity.StartWithWindows = false;
             LocalStore.Save(AppName, _identity);
-            ApplyAutostart(true);
+            ApplyAutostart(false);
 
             HelloText.Text = $"OLÁ, {me.FullName}".ToUpperInvariant();
             SetupPanel.Visibility = Visibility.Collapsed;
