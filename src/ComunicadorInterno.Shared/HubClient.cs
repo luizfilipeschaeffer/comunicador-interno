@@ -7,6 +7,7 @@ public sealed class HubClient : IAsyncDisposable
 {
     private HubConnection? _hub;
     private string? _appVersion;
+    private string? _machineId;
     private bool _available = true;
 
     public PersonDto? Me { get; private set; }
@@ -62,7 +63,7 @@ public sealed class HubClient : IAsyncDisposable
         {
             ConnectionStateChanged?.Invoke("conectado");
             if (Me is not null)
-                await JoinAsync(Me.Id, _appVersion, _available);
+                await JoinAsync(Me.Id, _appVersion, _available, _machineId);
         };
         _hub.Closed += _ =>
         {
@@ -89,11 +90,13 @@ public sealed class HubClient : IAsyncDisposable
         EnsureHub();
         _appVersion = appVersion ?? AppVersion.Current;
         _available = available;
+        if (!string.IsNullOrWhiteSpace(request.MachineId))
+            _machineId = request.MachineId;
         Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
         // RegisterPerson já deixa online + envia snapshot. Join só reforça versão (não pode falhar o login).
         try
         {
-            await JoinAsync(Me.Id, _appVersion, available, ct);
+            await JoinAsync(Me.Id, _appVersion, available, _machineId, ct);
         }
         catch
         {
@@ -104,38 +107,58 @@ public sealed class HubClient : IAsyncDisposable
     }
 
     public Task JoinAsync(int personId, string? appVersion = null, CancellationToken ct = default) =>
-        JoinAsync(personId, appVersion, available: true, ct);
+        JoinAsync(personId, appVersion, available: true, machineId: null, ct);
+
+    public Task JoinAsync(
+        int personId,
+        string? appVersion,
+        bool available,
+        CancellationToken ct = default) =>
+        JoinAsync(personId, appVersion, available, machineId: null, ct);
 
     public async Task JoinAsync(
         int personId,
         string? appVersion,
         bool available,
+        string? machineId,
         CancellationToken ct = default)
     {
         EnsureHub();
         _appVersion = appVersion ?? _appVersion ?? AppVersion.Current;
         _available = available;
+        if (!string.IsNullOrWhiteSpace(machineId))
+            _machineId = machineId;
+
         try
         {
-            await _hub!.InvokeAsync("Join", personId, _appVersion, available, cancellationToken: ct);
+            await _hub!.InvokeAsync(
+                "Join", personId, _appVersion, available, _machineId ?? "", cancellationToken: ct);
         }
         catch (Exception first)
         {
             try
             {
-                // Servidor intermediário: personId + appVersion
-                await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
+                // Servidor sem machineId: personId + appVersion + available
+                await _hub!.InvokeAsync("Join", personId, _appVersion, available, cancellationToken: ct);
             }
             catch
             {
                 try
                 {
-                    // Servidor bem antigo: só personId
-                    await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+                    // Servidor intermediário: personId + appVersion
+                    await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
                 }
                 catch
                 {
-                    throw first;
+                    try
+                    {
+                        // Servidor bem antigo: só personId
+                        await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
+                    }
+                    catch
+                    {
+                        throw first;
+                    }
                 }
             }
         }

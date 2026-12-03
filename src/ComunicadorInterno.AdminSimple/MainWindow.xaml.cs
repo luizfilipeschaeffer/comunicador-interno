@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         OnServersChanged(_discovery.CurrentServers);
 
         _hub.IncomingCall += OnIncomingCall;
+        _hub.CallDismissed += OnCallDismissed;
         _hub.CallStatusChanged += OnCallStatus;
         _hub.PersonUpserted += OnPersonUpserted;
         _hub.PresenceChanged += OnPresence;
@@ -249,6 +250,9 @@ public partial class MainWindow : Window
                 _ = _hub.AckCallAsync(call.CallId, seen: true, response);
             });
         });
+
+    private void OnCallDismissed(int callId) =>
+        Dispatcher.Invoke(() => CallAlertPresenter.Dismiss(callId));
 
     private void Rebuild(IReadOnlyList<PersonDto> people)
     {

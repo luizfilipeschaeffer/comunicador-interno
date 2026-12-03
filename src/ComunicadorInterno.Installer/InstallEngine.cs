@@ -17,11 +17,31 @@ internal static class InstallEngine
 
     public static readonly string[] Sectors = ["Suporte", "Desenvolvimento"];
 
-    public static string InstallDir =>
+    public static string DefaultClientInstallDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "ComunicadorInterno", "Client");
 
+    /// <summary>HKLM InstallPath → default ProgramData.</summary>
+    public static string InstallDir => TryReadClientInstallDirFromRegistry() ?? DefaultClientInstallDir;
+
     public static string InstalledClientExePath => Path.Combine(InstallDir, ClientExeName);
+
+    public static string? TryReadClientInstallDirFromRegistry()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\ComunicadorInterno\Client");
+            var path = key?.GetValue("InstallPath")?.ToString();
+            if (string.IsNullOrWhiteSpace(path))
+                return null;
+            var dir = Path.GetDirectoryName(path.Trim());
+            return string.IsNullOrWhiteSpace(dir) ? null : Path.GetFullPath(dir);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public static string PayloadWorkDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -102,16 +122,16 @@ internal static class InstallEngine
     }
 
     public static bool IsAdminInstalled() =>
-        File.Exists(Path.Combine(AppSelfInstall.UserInstallDir("Admin"), AdminExeName));
+        File.Exists(Path.Combine(AppSelfInstall.ResolveUserInstallDir("Admin"), AdminExeName));
 
     public static bool IsAdminSimpleInstalled() =>
-        File.Exists(Path.Combine(AppSelfInstall.UserInstallDir("AdminSimple"), AdminSimpleExeName));
+        File.Exists(Path.Combine(AppSelfInstall.ResolveUserInstallDir("AdminSimple"), AdminSimpleExeName));
 
     public static bool AnyProductInstalled() =>
         IsClientInstalled() || IsAdminInstalled() || IsAdminSimpleInstalled();
 
     /// <summary>Adiciona a pasta do Client ao PATH da máquina (CLI global).</summary>
-    public static void EnsureClientOnMachinePath()
+    public static void EnsureClientOnMachinePath(string? installDir = null)
     {
         const string envKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
         using var key = Registry.LocalMachine.OpenSubKey(envKey, writable: true)
@@ -124,7 +144,9 @@ internal static class InstallEngine
                       ?? "";
         var parts = current.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToList();
-        var dir = InstallDir;
+        var dir = string.IsNullOrWhiteSpace(installDir)
+            ? InstallDir
+            : Path.GetFullPath(installDir.Trim());
         if (parts.Any(p => string.Equals(p, dir, StringComparison.OrdinalIgnoreCase)))
             return;
 
@@ -215,33 +237,67 @@ internal static class InstallEngine
 
     public static async Task<ProcessResult> RunClientInstallAsync(
         string clientExe, string token, string name, string sector, bool isManager,
+        string? installDir = null,
         Action<string>? onLine = null,
         CancellationToken ct = default)
     {
         var gestorArg = isManager ? "true" : "false";
         var args =
             $"--install --quiet --key \"{token.Trim()}\" --name \"{name.Trim()}\" --sector \"{sector}\" --gestor {gestorArg}";
+        if (!string.IsNullOrWhiteSpace(installDir))
+            args += $" --install-dir \"{installDir.Trim().TrimEnd('\\', '/')}\"";
 
         return await RunProcessAsync(clientExe, args, onLine, ct);
     }
 
-    public static string InstallAdminFromPayload() =>
-        InstallDesktopApp(ExtractAdmin, "Admin", AdminExeName, "Comunicador Interno — Admin");
+    public static string InstallAdminFromPayload(string? destDir = null) =>
+        InstallDesktopApp(ExtractAdmin, "Admin", AdminExeName, "Comunicador Interno — Admin", destDir);
 
-    public static string InstallAdminSimpleFromPayload() =>
+    public static string InstallAdminSimpleFromPayload(string? destDir = null) =>
         InstallDesktopApp(ExtractAdminSimple, "AdminSimple", AdminSimpleExeName,
-            "Comunicador Interno — Admin Simples");
+            "Comunicador Interno — Admin Simples", destDir);
 
     private static string InstallDesktopApp(
-        Func<string> extract, string folder, string exeName, string shortcutName)
+        Func<string> extract, string folder, string exeName, string shortcutName, string? destDir)
     {
         var extracted = extract();
-        var destDir = AppSelfInstall.UserInstallDir(folder);
-        Directory.CreateDirectory(destDir);
-        var dest = Path.Combine(destDir, exeName);
+        var targetDir = string.IsNullOrWhiteSpace(destDir)
+            ? AppSelfInstall.ResolveUserInstallDir(folder)
+            : Path.GetFullPath(destDir.Trim());
+
+        // Fecha app e remove TODAS as pastas antigas (registry + default), mantendo só o destino novo
+        var processName = Path.GetFileNameWithoutExtension(exeName);
+        KillByProcessName(processName);
+        Thread.Sleep(400);
+
+        foreach (var old in CollectDesktopInstallDirs(folder))
+        {
+            if (!string.Equals(old, targetDir, StringComparison.OrdinalIgnoreCase))
+                DeleteTreeBestEffort(old);
+        }
+
+        Directory.CreateDirectory(targetDir);
+        var dest = Path.Combine(targetDir, exeName);
         File.Copy(extracted, dest, overwrite: true);
         DesktopShortcut.Ensure(shortcutName, dest);
+        AppSelfInstall.MarkUserInstalled(folder, dest);
         return dest;
+    }
+
+    /// <summary>Locais conhecidos da instalação anterior (registry + pasta padrão).</summary>
+    private static IEnumerable<string> CollectDesktopInstallDirs(string folder)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            try { set.Add(Path.GetFullPath(dir.Trim())); }
+            catch { /* ignore */ }
+        }
+
+        Add(AppSelfInstall.TryReadRegisteredInstallDir(folder));
+        Add(AppSelfInstall.UserInstallDir(folder));
+        return set;
     }
 
     public static void LaunchExe(string exePath)
@@ -276,6 +332,8 @@ internal static class InstallEngine
     {
         KillByProcessName(processName);
         DesktopShortcut.Remove(shortcutName);
+        var resolved = AppSelfInstall.ResolveUserInstallDir(folder);
+        DeleteTreeBestEffort(resolved);
         DeleteTreeBestEffort(AppSelfInstall.UserInstallDir(folder));
         DeleteTreeBestEffort(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -283,6 +341,7 @@ internal static class InstallEngine
         DeleteTreeBestEffort(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ComunicadorInterno", folder));
+        AppSelfInstall.ClearUserInstalled(folder);
     }
 
     public static bool IsProcessRunning(string processName) =>

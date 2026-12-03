@@ -8,16 +8,22 @@ public sealed class PresenceTracker
     private readonly ConcurrentDictionary<int, HashSet<string>> _online = new();
     private readonly ConcurrentDictionary<string, int> _connectionPerson = new();
     private readonly ConcurrentDictionary<string, bool> _connectionAvailable = new();
+    private readonly ConcurrentDictionary<string, string> _connectionMac = new();
     private readonly ConcurrentDictionary<int, string> _appVersions = new();
     private readonly ConcurrentDictionary<int, (string State, DateTimeOffset Since)> _updateStates = new();
 
     // Se "updating" ficou órfão (agente morreu), some rápido do Admin — evita oscilar com Online
     private static readonly TimeSpan UpdatingExpire = TimeSpan.FromMinutes(2);
 
-    public void SetOnline(int personId, string connectionId, bool available = true)
+    public void SetOnline(int personId, string connectionId, bool available = true, string? rawMac = null)
     {
         _connectionPerson[connectionId] = personId;
         _connectionAvailable[connectionId] = available;
+        if (!string.IsNullOrWhiteSpace(rawMac))
+            _connectionMac[connectionId] = rawMac.Trim().ToUpperInvariant();
+        else
+            _connectionMac.TryRemove(connectionId, out _);
+
         _online.AddOrUpdate(
             personId,
             _ => [connectionId],
@@ -41,6 +47,7 @@ public sealed class PresenceTracker
     public int? SetOffline(string connectionId)
     {
         _connectionAvailable.TryRemove(connectionId, out _);
+        _connectionMac.TryRemove(connectionId, out _);
         if (!_connectionPerson.TryRemove(connectionId, out var personId))
             return null;
 
@@ -97,6 +104,7 @@ public sealed class PresenceTracker
             {
                 _connectionPerson.TryRemove(connectionId, out _);
                 _connectionAvailable.TryRemove(connectionId, out _);
+                _connectionMac.TryRemove(connectionId, out _);
             }
             set.Clear();
         }
@@ -132,6 +140,34 @@ public sealed class PresenceTracker
             return [];
         lock (set)
             return set.ToList();
+    }
+
+    /// <summary>
+    /// Conexões do personId cujo MAC ≠ rawMac (ou sem MAC). Exclui exceptConnectionId.
+    /// </summary>
+    public IReadOnlyList<string> GetConnectionsWithDifferentMac(
+        int personId, string rawMac, string? exceptConnectionId = null)
+    {
+        var mac = (rawMac ?? "").Trim().ToUpperInvariant();
+        if (!_online.TryGetValue(personId, out var set))
+            return [];
+
+        var result = new List<string>();
+        lock (set)
+        {
+            foreach (var connectionId in set)
+            {
+                if (exceptConnectionId is not null
+                    && string.Equals(connectionId, exceptConnectionId, StringComparison.Ordinal))
+                    continue;
+
+                if (!_connectionMac.TryGetValue(connectionId, out var other)
+                    || !string.Equals(other, mac, StringComparison.OrdinalIgnoreCase))
+                    result.Add(connectionId);
+            }
+        }
+
+        return result;
     }
 
     public HashSet<int> OnlinePersonIds() => _online.Keys.ToHashSet();

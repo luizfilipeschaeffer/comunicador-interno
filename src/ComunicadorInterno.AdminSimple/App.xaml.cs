@@ -9,9 +9,10 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(System.Windows.StartupEventArgs e)
     {
         if (AppSelfInstall.Ensure(
-                AppSelfInstall.UserInstallDir("AdminSimple"),
+                AppSelfInstall.ResolveUserInstallDir("AdminSimple"),
                 "ComunicadorInterno.AdminSimple.exe",
-                "Comunicador Interno — Admin Simples"))
+                "Comunicador Interno — Admin Simples",
+                appFolder: "AdminSimple"))
         {
             Shutdown();
             return;

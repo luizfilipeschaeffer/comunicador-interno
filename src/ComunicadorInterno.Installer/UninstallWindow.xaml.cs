@@ -9,9 +9,11 @@ public partial class UninstallWindow : Window
     private Step _step = Step.Welcome;
     private bool _busy;
     private bool _ok = true;
+    private readonly HashSet<string> _focusApps;
 
-    public UninstallWindow()
+    public UninstallWindow(string? appArg = null)
     {
+        _focusApps = ParseFocusApps(appArg);
         InitializeComponent();
         Loaded += (_, _) => Init();
     }
@@ -21,16 +23,19 @@ public partial class UninstallWindow : Window
         var client = InstallEngine.IsClientInstalled();
         var admin = InstallEngine.IsAdminInstalled();
         var simple = InstallEngine.IsAdminSimpleInstalled();
+        var focus = _focusApps.Count > 0;
 
-        ClientCheck.IsChecked = client;
-        AdminCheck.IsChecked = admin;
-        AdminSimpleCheck.IsChecked = simple;
+        ClientCheck.IsChecked = client && (!focus || _focusApps.Contains("client"));
+        AdminCheck.IsChecked = admin && (!focus || _focusApps.Contains("admin"));
+        AdminSimpleCheck.IsChecked = simple && (!focus || _focusApps.Contains("admin-simple"));
         ClientCheck.IsEnabled = client;
         AdminCheck.IsEnabled = admin;
         AdminSimpleCheck.IsEnabled = simple;
 
         if (!client && !admin && !simple)
             ProductsHint.Text = "Nenhum componente instalado foi encontrado.";
+        else if (focus)
+            ProductsHint.Text = "Componente aberto a partir de Programas e Recursos. Confirme a remoção.";
         else
             ProductsHint.Text = "Os itens marcados serão removidos.";
 
@@ -227,11 +232,16 @@ public partial class UninstallWindow : Window
                 AppendStatus("Removendo registro em Programas e Recursos…");
                 ArpRegistration.Unregister();
                 ArpRegistration.ScheduleSelfRemoval();
-                AppendStatus("OK — entrada removida.");
+                AppendStatus("OK — entradas removidas.");
             }
             else if (removedAny)
             {
-                try { ArpRegistration.Register(); } catch { /* ignore */ }
+                try
+                {
+                    ArpRegistration.Sync();
+                    AppendStatus("Programas e Recursos atualizado (só o que resta).");
+                }
+                catch { /* ignore */ }
             }
         }
         catch (Exception ex)
@@ -259,5 +269,21 @@ public partial class UninstallWindow : Window
         if (StatusText.Text.Length > 0)
             StatusText.Text += Environment.NewLine;
         StatusText.Text += line;
+    }
+
+    private static HashSet<string> ParseFocusApps(string? raw)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(raw))
+            return set;
+
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var p = part.ToLowerInvariant();
+            if (p is "client") set.Add("client");
+            else if (p is "admin") set.Add("admin");
+            else if (p is "admin-simple" or "adminsimple") set.Add("admin-simple");
+        }
+        return set;
     }
 }

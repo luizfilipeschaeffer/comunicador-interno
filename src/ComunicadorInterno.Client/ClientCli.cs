@@ -34,12 +34,13 @@ internal static class ClientCli
         var sector = GetArg(args, "--sector");
         var gestorRaw = GetArg(args, "--gestor");
         bool? gestor = gestorRaw is null ? null : ParseBoolArg(gestorRaw);
+        var installDir = GetArg(args, "--install-dir") ?? GetArg(args, "--installdir");
 
         try
         {
             exitCode = mode switch
             {
-                "install" => Install(key, name, sector, gestor),
+                "install" => Install(key, name, sector, gestor, installDir),
                 "uninstall" => Uninstall(key),
                 "stop" => Stop(key),
                 "start" => Start(key),
@@ -149,7 +150,7 @@ internal static class ClientCli
     [DllImport("kernel32.dll")]
     private static extern bool AllocConsole();
 
-    private static int Install(string? key, string? name, string? sector, bool? gestor)
+    private static int Install(string? key, string? name, string? sector, bool? gestor, string? installDir)
     {
         RequireAdmin();
         if (!ClientServiceConstants.ValidateKey(key))
@@ -175,12 +176,31 @@ internal static class ClientCli
         var sourceExe = Environment.ProcessPath
             ?? throw new InvalidOperationException("Não foi possível localizar o executável atual.");
 
-        if (reinstall)
+        var targetDir = string.IsNullOrWhiteSpace(installDir)
+            ? null
+            : Path.GetFullPath(installDir.Trim());
+        var previousDirs = CollectPreviousClientInstallDirs();
+        var migrating = targetDir is not null
+            && previousDirs.Any(d =>
+                !string.Equals(d, targetDir, StringComparison.OrdinalIgnoreCase)
+                && (Directory.Exists(d)
+                    || File.Exists(Path.Combine(d, "ComunicadorInterno.Client.exe"))));
+
+        if (reinstall || migrating)
         {
-            // Instalador normal: remove tudo e reinstala limpo, preservando nome/setor
+            // Remove instalação antiga (serviço, PATH, pastas) antes de gravar o destino novo
             WipeInstallation(scheduleDeferred: false);
+            foreach (var old in previousDirs)
+            {
+                if (targetDir is null
+                    || !string.Equals(old, targetDir, StringComparison.OrdinalIgnoreCase))
+                    DeleteTreeBestEffort(old);
+            }
             Thread.Sleep(600);
         }
+
+        if (targetDir is not null)
+            ClientServiceConstants.SetInstallDirOverride(targetDir);
 
         ClientServiceConstants.EnsureInstallDirAcl();
 
@@ -349,6 +369,9 @@ internal static class ClientCli
             return true;
         if (Directory.Exists(ClientServiceConstants.InstallDir))
             return true;
+        if (File.Exists(Path.Combine(ClientServiceConstants.DefaultInstallDir,
+                "ComunicadorInterno.Client.exe")))
+            return true;
         try
         {
             using var sc = new ServiceController(ClientServiceConstants.ServiceName);
@@ -359,6 +382,23 @@ internal static class ClientCli
         {
             return false;
         }
+    }
+
+    /// <summary>Pastas onde o Client pode estar hoje (registry + default), para limpar na migração.</summary>
+    private static HashSet<string> CollectPreviousClientInstallDirs()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            try { set.Add(Path.GetFullPath(dir.Trim())); }
+            catch { /* ignore */ }
+        }
+
+        Add(ClientServiceConstants.TryReadRegisteredInstallDir());
+        Add(ClientServiceConstants.DefaultInstallDir);
+        Add(ClientServiceConstants.InstallDir);
+        return set;
     }
 
     private readonly record struct CapturedIdentity(string FullName, string SectorName, bool IsManager);
@@ -417,6 +457,8 @@ internal static class ClientCli
     /// <summary>Apaga ProgramData / LocalAppData / Roaming (todos os perfis) e atalhos .lnk.</summary>
     private static void WipeGeneratedFolders()
     {
+        // Path customizado (fora de ProgramData) precisa ser removido explicitamente
+        DeleteTreeBestEffort(ClientServiceConstants.InstallDir);
         DeleteTreeBestEffort(ClientServiceConstants.ProgramDataRoot);
         DeleteTreeBestEffort(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

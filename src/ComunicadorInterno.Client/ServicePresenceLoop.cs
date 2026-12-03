@@ -87,17 +87,21 @@ internal sealed class ServicePresenceLoop : IDisposable
 
                 await hub.ConnectAsync(url, ct);
 
+                LocalStore.EnsureHardwareIdentity(identity);
                 var machineId = AppConstants.MachineIdForRole(identity.MachineId, asAdmin: false);
                 PersonDto? me = null;
                 if (identity.PersonId is int pid)
                 {
                     try
                     {
-                        await hub.JoinAsync(pid, AppVersion.Current, available: false, ct);
+                        await hub.JoinAsync(pid, AppVersion.Current, available: false, machineId, ct);
                         me = hub.Me;
                     }
                     catch
                     {
+                        // PersonId stale / MAC não bate — auto-rebind por máquina
+                        identity.PersonId = null;
+                        MachineIdentityStore.Save(identity);
                         me = null;
                     }
                 }
@@ -112,7 +116,7 @@ internal sealed class ServicePresenceLoop : IDisposable
                         identity.SectorName = known.SectorName;
                         identity.IsManager = known.IsManager;
                         MachineIdentityStore.Save(identity);
-                        await hub.JoinAsync(known.Id, AppVersion.Current, available: false, ct);
+                        await hub.JoinAsync(known.Id, AppVersion.Current, available: false, machineId, ct);
                         me = hub.Me;
                     }
                     else

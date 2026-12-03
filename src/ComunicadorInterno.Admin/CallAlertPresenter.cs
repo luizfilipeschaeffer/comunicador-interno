@@ -5,21 +5,32 @@ namespace ComunicadorInterno.Admin;
 
 public static class CallAlertPresenter
 {
+    private static readonly object Gate = new();
+    private static readonly Dictionary<int, Action> Dismissers = new();
+
     public static void Show(CallEventDto call, Action<string> onResponded)
     {
         var windows = new List<CallOverlayWindow>();
         var done = false;
 
-        void Respond(string response)
+        void CloseAll()
         {
             if (done) return;
             done = true;
+            lock (Gate) Dismissers.Remove(call.CallId);
             foreach (var w in windows.ToArray())
             {
                 try { w.Close(); } catch { /* ignore */ }
             }
+        }
+
+        void Respond(string response)
+        {
+            CloseAll();
             onResponded(response);
         }
+
+        lock (Gate) Dismissers[call.CallId] = CloseAll;
 
         foreach (var screen in Forms.Screen.AllScreens)
         {
@@ -27,5 +38,12 @@ public static class CallAlertPresenter
             windows.Add(window);
             window.Show();
         }
+    }
+
+    public static void Dismiss(int callId)
+    {
+        Action? close;
+        lock (Gate) Dismissers.TryGetValue(callId, out close);
+        close?.Invoke();
     }
 }

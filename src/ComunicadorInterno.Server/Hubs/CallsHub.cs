@@ -108,7 +108,8 @@ public class CallsHub(
         await db.SaveChangesAsync();
         await db.Entry(person).Reference(p => p.Sector).LoadAsync();
 
-        presence.SetOnline(person.Id, Context.ConnectionId, available: true);
+        await KickForeignMacAsync(person.Id, mac);
+        presence.SetOnline(person.Id, Context.ConnectionId, available: true, rawMac: mac);
         if (!request.AsAdmin)
             presence.SetUpdateState(person.Id, "ok");
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(person.Id));
@@ -156,11 +157,20 @@ public class CallsHub(
         return person;
     }
 
-    public async Task Join(int personId, string? appVersion = null, bool available = true)
+    public async Task Join(
+        int personId, string? appVersion = null, bool available = true, string? machineId = null)
     {
         var person = await db.People.Include(p => p.Sector)
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Pessoa não encontrada.");
+
+        string? rawMac = null;
+        if (!string.IsNullOrWhiteSpace(machineId))
+        {
+            if (!PersonMachine.Matches(machineId, person.MachineId, person.MacAddress))
+                throw new HubException("MachineId não corresponde a esta pessoa.");
+            rawMac = AppConstants.RawMacFromMachineId(machineId);
+        }
 
         if (person.ClientUninstalled)
         {
@@ -169,9 +179,12 @@ public class CallsHub(
             await db.SaveChangesAsync();
         }
 
+        if (!string.IsNullOrWhiteSpace(rawMac))
+            await KickForeignMacAsync(personId, rawMac);
+
         // Admin sempre "available" na UI; client: serviço manda false, agente manda estado da sessão
         var effectiveAvailable = person.Sector.IsAdmin || available;
-        presence.SetOnline(personId, Context.ConnectionId, effectiveAvailable);
+        presence.SetOnline(personId, Context.ConnectionId, effectiveAvailable, rawMac);
         if (!string.IsNullOrWhiteSpace(appVersion))
             presence.SetAppVersion(personId, appVersion);
         if (!person.Sector.IsAdmin)
@@ -188,6 +201,18 @@ public class CallsHub(
 
         // Update automático do client NÃO roda no Join — só às 12:30 no agente
         // ou via PushClientUpdate (manual no Admin).
+    }
+
+    /// <summary>Tira do grupo + presença conexões do mesmo PersonId com outro MAC (PC emprestado).</summary>
+    private async Task KickForeignMacAsync(int personId, string rawMac)
+    {
+        var foreign = presence.GetConnectionsWithDifferentMac(personId, rawMac, Context.ConnectionId);
+        foreach (var connectionId in foreign)
+        {
+            try { await Groups.RemoveFromGroupAsync(connectionId, GroupFor(personId)); }
+            catch { /* best-effort */ }
+            presence.SetOffline(connectionId);
+        }
     }
 
     public async Task ReportAvailability(int personId, bool available)
@@ -467,6 +492,8 @@ public class CallsHub(
             responsesJson = """[{"label":"Recebido","color":"#2A9D8F"}]""";
         }
 
+        await SupersedeOpenRootsAsync(to.Id);
+
         var call = new Call
         {
             FromPersonId = from.Id,
@@ -676,7 +703,16 @@ public class CallsHub(
             .ToListAsync();
 
         var onlineManagers = managers.Where(m => scopedPresence.IsOnline(m.Id)).ToList();
-        if (onlineManagers.Count == 0)
+        var freeManagers = new List<Person>();
+        foreach (var manager in onlineManagers)
+        {
+            var busy = await scopedDb.Calls.AnyAsync(c =>
+                c.ToPersonId == manager.Id && c.SeenAt == null);
+            if (!busy)
+                freeManagers.Add(manager);
+        }
+
+        if (freeManagers.Count == 0)
         {
             var unanswered = new CallStatusDto(
                 call.Id, call.ToPersonId, "unanswered",
@@ -691,7 +727,7 @@ public class CallsHub(
             $"ADM {call.FromPerson.FullName} chamou {call.ToPerson.FullName} e o ADM não obteve resposta.";
         var responses = DbSeed.ParseResponses(EscalationResponsesJson);
 
-        foreach (var manager in onlineManagers)
+        foreach (var manager in freeManagers)
         {
             var child = new Call
             {
@@ -729,6 +765,44 @@ public class CallsHub(
             call.SentAt, call.MessageTitle);
         await hub.Clients.Group(GroupFor(call.FromPersonId))
             .SendAsync(HubEvents.CallStatusChanged, escalated);
+    }
+
+    /// <summary>Fecha roots abertos do destinatário antes de uma nova call (uma ativa por pessoa).</summary>
+    private async Task SupersedeOpenRootsAsync(int toPersonId)
+    {
+        var openRoots = await db.Calls
+            .Where(c => c.ToPersonId == toPersonId && c.ParentCallId == null && c.SeenAt == null)
+            .ToListAsync();
+        if (openRoots.Count == 0)
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var root in openRoots)
+        {
+            CancelEscalation(root.Id);
+            root.SeenAt = now;
+            root.DeliveredAt ??= now;
+
+            var children = await db.Calls
+                .Where(c => c.ParentCallId == root.Id && c.SeenAt == null)
+                .ToListAsync();
+            foreach (var child in children)
+            {
+                child.SeenAt = now;
+                child.DeliveredAt ??= now;
+            }
+
+            await db.SaveChangesAsync();
+
+            var superseded = new CallStatusDto(
+                root.Id, root.ToPersonId, "superseded",
+                root.DeliveredAt, root.SeenAt, null,
+                root.SentAt, root.MessageTitle);
+            await Clients.Group(GroupFor(root.FromPersonId))
+                .SendAsync(HubEvents.CallStatusChanged, superseded);
+
+            await DismissCallTreeAsync(root.Id, exceptCallId: -1, exceptPersonId: -1);
+        }
     }
 
     /// <summary>Fecha overlays da chamada original e escalações irmãs (exceto quem acabou de responder).</summary>

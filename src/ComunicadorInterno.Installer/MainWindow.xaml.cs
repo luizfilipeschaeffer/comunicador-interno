@@ -1,10 +1,13 @@
+using System.IO;
 using System.Windows;
+using ComunicadorInterno.Shared;
+using Microsoft.Win32;
 
 namespace ComunicadorInterno.Installer;
 
 public partial class MainWindow : Window
 {
-    private enum Step { Welcome, Runtime, Products, AdminToken, ClientConfig, Progress, Done }
+    private enum Step { Welcome, Runtime, Products, InstallLocation, AdminToken, ClientConfig, Progress, Done }
 
     private Step _step = Step.Welcome;
     private InstallEngine.CapturedIdentity? _captured;
@@ -63,8 +66,16 @@ public partial class MainWindow : Window
             /* silencioso — produto passa a constar em appwiz.cpl */
         }
 
+        PrefillInstallDirs();
         ProductCheck_Changed(this, new RoutedEventArgs());
         ShowStep(Step.Welcome);
+    }
+
+    private void PrefillInstallDirs()
+    {
+        ClientDirBox.Text = InstallEngine.InstallDir;
+        AdminDirBox.Text = AppSelfInstall.ResolveUserInstallDir("Admin");
+        AdminSimpleDirBox.Text = AppSelfInstall.ResolveUserInstallDir("AdminSimple");
     }
 
     private void ShowStep(Step step)
@@ -73,12 +84,14 @@ public partial class MainWindow : Window
         StepWelcome.Visibility = step == Step.Welcome ? Visibility.Visible : Visibility.Collapsed;
         StepRuntime.Visibility = step == Step.Runtime ? Visibility.Visible : Visibility.Collapsed;
         StepProducts.Visibility = step == Step.Products ? Visibility.Visible : Visibility.Collapsed;
+        StepLocation.Visibility = step == Step.InstallLocation ? Visibility.Visible : Visibility.Collapsed;
         StepAdminToken.Visibility = step == Step.AdminToken ? Visibility.Visible : Visibility.Collapsed;
         StepClient.Visibility = step == Step.ClientConfig ? Visibility.Visible : Visibility.Collapsed;
         StepProgress.Visibility = step == Step.Progress ? Visibility.Visible : Visibility.Collapsed;
         StepDone.Visibility = step == Step.Done ? Visibility.Visible : Visibility.Collapsed;
 
-        BackBtn.IsEnabled = step is Step.Runtime or Step.Products or Step.AdminToken or Step.ClientConfig;
+        BackBtn.IsEnabled = step is Step.Runtime or Step.Products or Step.InstallLocation
+            or Step.AdminToken or Step.ClientConfig;
         NextBtn.IsEnabled = !_busy;
 
         HeaderSub.Text = step switch
@@ -86,6 +99,7 @@ public partial class MainWindow : Window
             Step.Welcome => "Assistente de instalação",
             Step.Runtime => "Pré-requisitos",
             Step.Products => "Componentes",
+            Step.InstallLocation => "Local de instalação",
             Step.AdminToken => "Admin token",
             Step.ClientConfig => "Client",
             Step.Progress => "Instalação em andamento",
@@ -98,6 +112,7 @@ public partial class MainWindow : Window
             Step.Welcome => "Início",
             Step.Runtime => "1",
             Step.Products => "2",
+            Step.InstallLocation => "Pasta",
             Step.AdminToken => "Admin",
             Step.ClientConfig => "Client",
             Step.Progress => "",
@@ -110,6 +125,7 @@ public partial class MainWindow : Window
             Step.Welcome => "Avançar",
             Step.Runtime => DotNetRuntime.IsInstalled() ? "Avançar" : "Continuar",
             Step.Products => "Avançar",
+            Step.InstallLocation => "Avançar",
             Step.AdminToken => ClientCheck.IsChecked == true ? "Avançar" : "Instalar",
             Step.ClientConfig => "Instalar",
             Step.Progress => "Aguarde…",
@@ -121,11 +137,53 @@ public partial class MainWindow : Window
             RefreshRuntimeUi();
         if (step == Step.Products)
             ProductCheck_Changed(this, new RoutedEventArgs());
+        if (step == Step.InstallLocation)
+            RefreshLocationPanels();
         if (step == Step.Progress)
         {
             BackBtn.IsEnabled = false;
             NextBtn.IsEnabled = false;
         }
+    }
+
+    private void RefreshLocationPanels()
+    {
+        ClientLocationPanel.Visibility = ClientCheck.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        AdminLocationPanel.Visibility = AdminCheck.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        AdminSimpleLocationPanel.Visibility = AdminSimpleCheck.IsChecked == true
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void BrowseClientDir_Click(object sender, RoutedEventArgs e) =>
+        BrowseInto(ClientDirBox, "Client");
+
+    private void BrowseAdminDir_Click(object sender, RoutedEventArgs e) =>
+        BrowseInto(AdminDirBox, "Admin");
+
+    private void BrowseAdminSimpleDir_Click(object sender, RoutedEventArgs e) =>
+        BrowseInto(AdminSimpleDirBox, "AdminSimple");
+
+    private void BrowseInto(System.Windows.Controls.TextBox box, string leaf)
+    {
+        var dlg = new OpenFolderDialog
+        {
+            Title = "Escolher pasta de instalação — " + leaf,
+            Multiselect = false
+        };
+        var current = box.Text?.Trim();
+        if (!string.IsNullOrWhiteSpace(current) && Directory.Exists(current))
+            dlg.InitialDirectory = current;
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FolderName))
+            return;
+
+        var chosen = dlg.FolderName.Trim();
+        var endsWithLeaf = string.Equals(
+            Path.GetFileName(chosen.TrimEnd('\\', '/')),
+            leaf,
+            StringComparison.OrdinalIgnoreCase);
+        box.Text = endsWithLeaf ? chosen : Path.Combine(chosen, leaf);
     }
 
     private void RefreshRuntimeUi()
@@ -220,8 +278,9 @@ public partial class MainWindow : Window
         {
             Step.Runtime => Step.Welcome,
             Step.Products => Step.Runtime,
-            Step.AdminToken => Step.Products,
-            Step.ClientConfig => WantsAdmin ? Step.AdminToken : Step.Products,
+            Step.InstallLocation => Step.Products,
+            Step.AdminToken => Step.InstallLocation,
+            Step.ClientConfig => WantsAdmin ? Step.AdminToken : Step.InstallLocation,
             _ => _step
         });
     }
@@ -255,6 +314,11 @@ public partial class MainWindow : Window
                     MessageBox.Show("Selecione ao menos um componente.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
+                ShowStep(Step.InstallLocation);
+                break;
+
+            case Step.InstallLocation:
+                if (!ValidateInstallDirs()) return;
                 if (WantsAdmin)
                     ShowStep(Step.AdminToken);
                 else if (ClientCheck.IsChecked == true)
@@ -274,12 +338,62 @@ public partial class MainWindow : Window
             case Step.ClientConfig:
                 if (!ValidateClientFields()) return;
                 if (WantsAdmin && !ValidateAdminTokenField()) return;
+                if (!ValidateInstallDirs()) return;
                 await RunInstallAsync();
                 break;
 
             case Step.Done:
                 Close();
                 break;
+        }
+    }
+
+    private bool ValidateInstallDirs()
+    {
+        if (ClientCheck.IsChecked == true && !ValidateOneInstallDir(ClientDirBox.Text, "Client"))
+            return false;
+        if (AdminCheck.IsChecked == true && !ValidateOneInstallDir(AdminDirBox.Text, "Admin"))
+            return false;
+        if (AdminSimpleCheck.IsChecked == true
+            && !ValidateOneInstallDir(AdminSimpleDirBox.Text, "Admin Simples"))
+            return false;
+        return true;
+    }
+
+    private bool ValidateOneInstallDir(string? path, string label)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            MessageBox.Show($"Informe a pasta de instalação do {label}.", Title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
+        try
+        {
+            var full = Path.GetFullPath(path.Trim());
+            var parent = Path.GetDirectoryName(full.TrimEnd('\\', '/'));
+            if (string.IsNullOrWhiteSpace(parent))
+            {
+                MessageBox.Show($"Pasta inválida para {label}.", Title,
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+
+            if (!Directory.Exists(full))
+                Directory.CreateDirectory(full);
+
+            var probe = Path.Combine(full, ".ci-write-probe");
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Não foi possível usar a pasta do {label}:\n{ex.Message}",
+                Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
         }
     }
 
@@ -361,11 +475,16 @@ public partial class MainWindow : Window
 
         try
         {
+            var clientDir = ClientDirBox.Text.Trim();
+            var adminDir = AdminDirBox.Text.Trim();
+            var adminSimpleDir = AdminSimpleDirBox.Text.Trim();
+
             if (ClientCheck.IsChecked == true)
             {
                 AppendStatus(_clientAlready
                     ? ">>> Client: reinstalando…"
                     : ">>> Client: instalando…");
+                AppendStatus("Destino: " + clientDir);
                 var clientExe = await Task.Run(InstallEngine.ExtractClient);
                 AppendStatus("Pacote: " + clientExe);
 
@@ -375,6 +494,7 @@ public partial class MainWindow : Window
                     NameBox.Text.Trim(),
                     (string)SectorCombo.SelectedItem,
                     GestorCheck.IsChecked == true,
+                    installDir: clientDir,
                     onLine: line => Dispatcher.Invoke(() => AppendStatus(line)));
 
                 // Saída já foi espelhada linha a linha no painel do instalador.
@@ -389,8 +509,8 @@ public partial class MainWindow : Window
                     _clientAlready = true;
                     try
                     {
-                        InstallEngine.EnsureClientOnMachinePath();
-                        AppendStatus("PATH: " + InstallEngine.InstallDir);
+                        InstallEngine.EnsureClientOnMachinePath(clientDir);
+                        AppendStatus("PATH: " + clientDir);
                     }
                     catch (Exception ex)
                     {
@@ -402,7 +522,7 @@ public partial class MainWindow : Window
             if (AdminCheck.IsChecked == true)
             {
                 AppendStatus(">>> Admin: instalando…");
-                var adminExe = await Task.Run(InstallEngine.InstallAdminFromPayload);
+                var adminExe = await Task.Run(() => InstallEngine.InstallAdminFromPayload(adminDir));
                 AppendStatus("Destino: " + adminExe);
                 InstallEngine.LaunchExe(adminExe);
                 AppendStatus("OK — Admin instalado.");
@@ -411,7 +531,8 @@ public partial class MainWindow : Window
             if (AdminSimpleCheck.IsChecked == true)
             {
                 AppendStatus(">>> Admin Simples: instalando…");
-                var simpleExe = await Task.Run(InstallEngine.InstallAdminSimpleFromPayload);
+                var simpleExe = await Task.Run(
+                    () => InstallEngine.InstallAdminSimpleFromPayload(adminSimpleDir));
                 AppendStatus("Destino: " + simpleExe);
                 InstallEngine.LaunchExe(simpleExe);
                 AppendStatus("OK — Admin Simples instalado.");
@@ -421,8 +542,8 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    ArpRegistration.Register();
-                    AppendStatus("Registrado em Programas e Recursos (Arquivos e Programas).");
+                    ArpRegistration.Sync();
+                    AppendStatus("Registrado em Programas e Recursos (uma entrada por componente, com pasta real).");
                 }
                 catch (Exception ex)
                 {
@@ -443,7 +564,7 @@ public partial class MainWindow : Window
             ProgressBar.Value = 100;
             DoneTitle.Text = _installOk ? "Instalação concluída" : "Instalação incompleta";
             DoneBody.Text = _installOk
-                ? "Os componentes selecionados foram instalados com sucesso.\nPara remover: Configurações → Aplicativos, ou appwiz.cpl."
+                ? "Os componentes selecionados foram instalados com sucesso.\nPara remover: Configurações → Aplicativos (cada componente aparece com a pasta de instalação)."
                 : "Ocorreu uma falha durante a instalação. Verifique o TOKEN e as permissões de administrador.";
             ShowStep(Step.Done);
             NextBtn.IsEnabled = true;

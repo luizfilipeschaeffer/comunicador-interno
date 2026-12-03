@@ -62,6 +62,46 @@
             <TextBlock x:Name="ProductsHint" Margin="0,16,0,0" FontSize="13" Foreground="#5A6577" TextWrapping="Wrap"/>
         </StackPanel>
 
+        <!-- Step 2a: Install location -->
+        <ScrollViewer x:Name="StepLocation" Grid.Row="1" Margin="32" Visibility="Collapsed"
+                      VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="Local de instalação" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>
+                <TextBlock Margin="0,10,0,0" FontSize="14" Foreground="#5A6577" TextWrapping="Wrap"
+                           Text="Escolha a pasta de destino de cada componente selecionado."/>
+
+                <StackPanel x:Name="ClientLocationPanel" Margin="0,18,0,0">
+                    <TextBlock Text="Client" FontSize="13" Foreground="#5A6577"/>
+                    <DockPanel Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Content="Procurar…" Width="100" Height="36"
+                                Margin="8,0,0,0" Click="BrowseClientDir_Click"/>
+                        <TextBox x:Name="ClientDirBox" Height="36" Padding="8,6" FontSize="14"
+                                 VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="AdminLocationPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Admin" FontSize="13" Foreground="#5A6577"/>
+                    <DockPanel Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Content="Procurar…" Width="100" Height="36"
+                                Margin="8,0,0,0" Click="BrowseAdminDir_Click"/>
+                        <TextBox x:Name="AdminDirBox" Height="36" Padding="8,6" FontSize="14"
+                                 VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="AdminSimpleLocationPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Admin Simples" FontSize="13" Foreground="#5A6577"/>
+                    <DockPanel Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Content="Procurar…" Width="100" Height="36"
+                                Margin="8,0,0,0" Click="BrowseAdminSimpleDir_Click"/>
+                        <TextBox x:Name="AdminSimpleDirBox" Height="36" Padding="8,6" FontSize="14"
+                                 VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
         <!-- Step 2b: Admin token -->
         <StackPanel x:Name="StepAdminToken" Grid.Row="1" Margin="32" Visibility="Collapsed">
             <TextBlock Text="Admin" FontSize="20" FontWeight="SemiBold" Foreground="#1A2332"/>

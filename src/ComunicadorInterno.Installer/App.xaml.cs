@@ -9,7 +9,8 @@ public partial class App : System.Windows.Application
         DispatcherUnhandledException += (_, args) =>
         {
             // Quiet: sem MessageBox
-            if (!QuietUpdateRunner.IsQuietUpdate(e.Args ?? []))
+            var a = e.Args ?? [];
+            if (!QuietUpdateRunner.IsQuietUpdate(a) && !QuietUninstallRunner.IsQuietUninstall(a))
             {
                 MessageBox.Show(
                     args.Exception.ToString(),
@@ -23,11 +24,12 @@ public partial class App : System.Windows.Application
         var args = e.Args ?? [];
         var uninstall = InstallEngine.IsUninstallMode(args);
         var quietUpdate = QuietUpdateRunner.IsQuietUpdate(args);
+        var quietUninstall = QuietUninstallRunner.IsQuietUninstall(args);
         var alreadyLocal = args.Any(a =>
             string.Equals(a, "--local", StringComparison.OrdinalIgnoreCase));
 
         // Quiet update / Uninstall.exe em ProgramData já é local; Install em UNC relauncha
-        if (!uninstall && !quietUpdate && !alreadyLocal)
+        if (!uninstall && !quietUpdate && !quietUninstall && !alreadyLocal)
         {
             if (InstallEngine.TryRelaunchFromLocalIfNeeded(out var relaunchError))
             {
@@ -63,9 +65,29 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        if (quietUninstall)
+        {
+            var code = QuietUninstallRunner.Run(args);
+            Shutdown(code);
+            return;
+        }
+
         base.OnStartup(e);
-        Window window = uninstall ? new UninstallWindow() : new MainWindow();
+        Window window = uninstall
+            ? new UninstallWindow(ParseAppArg(args))
+            : new MainWindow();
         MainWindow = window;
         window.Show();
+    }
+
+    private static string? ParseAppArg(string[] args)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--app", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(args[i], "-a", StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
     }
 }

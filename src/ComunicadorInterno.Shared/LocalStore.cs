@@ -72,12 +72,12 @@ public static class LocalStore
         File.WriteAllText(path, JsonSerializer.Serialize(identity, JsonOptions));
     }
 
-    /// <summary>Garante MachineId=MAC e atualiza IP/hostname locais.</summary>
+    /// <summary>Garante MachineId=MAC atual (sempre sobrescreve) e atualiza IP/hostname.</summary>
     public static void EnsureHardwareIdentity(LocalIdentity identity)
     {
         var hw = HardwareId.Get();
-        if (!HardwareId.IsMacMachineId(identity.MachineId))
-            identity.MachineId = hw.MacAddress;
+        // Sempre MAC da máquina atual — evita identity copiada de imagem/outro PC
+        identity.MachineId = hw.MacAddress;
         identity.LastIpAddress = hw.IpAddress ?? identity.LastIpAddress;
         identity.HostName = hw.HostName;
     }

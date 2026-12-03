@@ -25,12 +25,49 @@ internal static class ClientServiceConstants
     public const string RegistryPath = @"SOFTWARE\ComunicadorInterno\Client";
     public const string InstallPathValue = "InstallPath";
 
-    public static string InstallDir =>
+    private static string? _installDirOverride;
+
+    public static string DefaultInstallDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "ComunicadorInterno", "Client");
 
+    /// <summary>Override de processo (ex.: --install-dir) → registry → default ProgramData.</summary>
+    public static string InstallDir =>
+        _installDirOverride
+        ?? TryReadRegisteredInstallDir()
+        ?? DefaultInstallDir;
+
     public static string InstalledExePath =>
         Path.Combine(InstallDir, "ComunicadorInterno.Client.exe");
+
+    public static void SetInstallDirOverride(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            _installDirOverride = null;
+            return;
+        }
+
+        _installDirOverride = Path.GetFullPath(dir.Trim());
+    }
+
+    /// <summary>Diretório do exe gravado em HKLM, ou null se ainda não instalado.</summary>
+    public static string? TryReadRegisteredInstallDir()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(RegistryPath, writable: false);
+            var path = key?.GetValue(InstallPathValue)?.ToString();
+            if (string.IsNullOrWhiteSpace(path))
+                return null;
+            var dir = Path.GetDirectoryName(path.Trim());
+            return string.IsNullOrWhiteSpace(dir) ? null : Path.GetFullPath(dir);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public static string SeedIdentityPath =>
         Path.Combine(InstallDir, "identity.seed.json");

@@ -42,7 +42,7 @@ internal static class QuietUpdateRunner
                     did = true;
                 // Remove keep-alive 1 min (reabria a janela via SingleInstanceGuard)
                 EnsureLogonOnlyAutostart("ComunicadorInternoAdmin",
-                    Path.Combine(AppSelfInstall.UserInstallDir("Admin"), InstallEngine.AdminExeName));
+                    Path.Combine(AppSelfInstall.ResolveUserInstallDir("Admin"), InstallEngine.AdminExeName));
             }
 
             if (Wants(apps, "admin-simple") && InstallEngine.IsAdminSimpleInstalled())
@@ -54,7 +54,7 @@ internal static class QuietUpdateRunner
                 try
                 {
                     AutostartHelper.SetEnabled("ComunicadorInternoAdminSimple",
-                        Path.Combine(AppSelfInstall.UserInstallDir("AdminSimple"), InstallEngine.AdminSimpleExeName),
+                        Path.Combine(AppSelfInstall.ResolveUserInstallDir("AdminSimple"), InstallEngine.AdminSimpleExeName),
                         enabled: false);
                 }
                 catch { /* best-effort */ }
@@ -62,7 +62,7 @@ internal static class QuietUpdateRunner
 
             if (did)
             {
-                try { ArpRegistration.Register(); } catch { /* ignore */ }
+                try { ArpRegistration.Sync(); } catch { /* ignore */ }
             }
 
             return 0;
@@ -122,7 +122,7 @@ internal static class QuietUpdateRunner
         string folder, string exeName, string shortcutName, Func<string> extract)
     {
         var extracted = extract();
-        var destDir = AppSelfInstall.UserInstallDir(folder);
+        var destDir = AppSelfInstall.ResolveUserInstallDir(folder);
         var dest = Path.Combine(destDir, exeName);
         if (!PayloadDiffers(dest, extracted))
             return false;
@@ -134,6 +134,7 @@ internal static class QuietUpdateRunner
         Thread.Sleep(600);
 
         File.Copy(extracted, dest, overwrite: true);
+        AppSelfInstall.MarkUserInstalled(folder, dest);
         DesktopShortcut.Ensure(shortcutName, dest);
         // Relança só na bandeja (--background) — update imperceptível, sem janela na frente.
         try

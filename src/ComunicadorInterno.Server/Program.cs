@@ -4,6 +4,9 @@ using ComunicadorInterno.Server.Services;
 using ComunicadorInterno.Shared;
 using Microsoft.EntityFrameworkCore;
 
+PersonMachine.SelfCheck();
+CallBusyRules.SelfCheck();
+
 var builder = WebApplication.CreateBuilder(args);
 
 var dataDir = Environment.GetEnvironmentVariable("COMUNICADOR_DATA_DIR");

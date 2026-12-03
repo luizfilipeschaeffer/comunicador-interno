@@ -8,11 +8,12 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(System.Windows.StartupEventArgs e)
     {
-        // Instala em %LocalAppData% e cria atalho; se veio do share, relauncha a cópia e sai
+        // Instala na pasta registrada (ou LocalAppData) e cria atalho; se veio do share, relauncha e sai
         if (AppSelfInstall.Ensure(
-                AppSelfInstall.UserInstallDir("Admin"),
+                AppSelfInstall.ResolveUserInstallDir("Admin"),
                 "ComunicadorInterno.Admin.exe",
-                "Comunicador Interno — Admin"))
+                "Comunicador Interno — Admin",
+                appFolder: "Admin"))
         {
             Shutdown();
             return;
