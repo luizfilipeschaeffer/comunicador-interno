@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ComunicadorInterno.Shared;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -24,6 +25,8 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _tray;
     private bool _reallyExit;
     private readonly bool _startInBackground;
+    private DispatcherTimer? _responseOverlayTimer;
+    private int _responseOverlaySeconds;
 
     public MainWindow(bool startInBackground = false)
     {
@@ -244,8 +247,44 @@ public partial class MainWindow : Window
             if (status.Status != "seen")
                 return;
 
-            ResponsePopupWindow.Show(this, card.ResponseHeader, card.ResponseBody);
+            ShowResponseOverlay(card.ResponseHeader, card.ResponseBody);
         });
+
+    private void ShowResponseOverlay(string header, string body)
+    {
+        ResponseHeaderText.Text = header;
+        ResponseBodyText.Text = body;
+        _responseOverlaySeconds = 5;
+        ResponseCountdownText.Text = _responseOverlaySeconds.ToString();
+        ResponseOverlay.Visibility = Visibility.Visible;
+
+        _responseOverlayTimer?.Stop();
+        _responseOverlayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _responseOverlayTimer.Tick += ResponseOverlayTimer_Tick;
+        _responseOverlayTimer.Start();
+    }
+
+    private void ResponseOverlayTimer_Tick(object? sender, EventArgs e)
+    {
+        _responseOverlaySeconds--;
+        if (_responseOverlaySeconds <= 0)
+        {
+            HideResponseOverlay();
+            return;
+        }
+
+        ResponseCountdownText.Text = _responseOverlaySeconds.ToString();
+    }
+
+    private void HideResponseOverlay()
+    {
+        _responseOverlayTimer?.Stop();
+        _responseOverlayTimer = null;
+        ResponseOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void ResponseOverlayClose_Click(object sender, RoutedEventArgs e) =>
+        HideResponseOverlay();
 
     private void OnIncomingCall(CallEventDto call) =>
         Dispatcher.Invoke(() =>
