@@ -10,4 +10,7 @@ Desinstalar:
 
 Após instalar, o produto aparece em Arquivos e Programas / Aplicativos instalados.
 
-No share fica apenas o Install.exe.
+No share:
+  Install.exe                         → instalação / update quiet (versões mid/new)
+  Client\ComunicadorInterno.Client.exe → force legado (copia PackagePath)
+  Admin\ e AdminSimple\                → idem para admins

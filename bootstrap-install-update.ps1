@@ -1,5 +1,7 @@
-# Ponte 1x para frota antiga: roda o Install.exe DO UNC (nao o ProgramData velho).
-# Copia para ProgramData e aplica --quiet --update em client/admin/admin-simple.
+# Ponte 1x para frota mid (SilentInstall com Install.exe local defasado/ACL):
+# roda o Install.exe DO UNC (nao o ProgramData velho) e aplica --quiet --update.
+# Frota legado (pré-Install quiet) atualiza via Admin "Forçar" se o share tiver
+# Client\ComunicadorInterno.Client.exe no PackagePath do release.
 #
 # Exemplos:
 #   .\bootstrap-install-update.ps1

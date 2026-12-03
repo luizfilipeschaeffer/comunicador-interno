@@ -31,31 +31,38 @@ function Register-AppReleases {
         [string]$ServerUrl,
         [string]$Version,
         [string]$InstallPath,
-        [string]$PayloadDir
+        [string]$PayloadDir,
+        [string]$ShareRootPath
     )
     if (-not $ServerUrl -or -not (Test-Path -LiteralPath $InstallPath)) { return }
 
+    # PackagePath = exe do app no share (frota legado copia esse arquivo no force).
+    # Install.exe continua no share para mid/new (SilentInstallUpdate).
     $map = @{
-        client        = "ComunicadorInterno.Client.exe"
-        admin         = "ComunicadorInterno.Admin.exe"
-        "admin-simple" = "ComunicadorInterno.AdminSimple.exe"
+        client         = @{ File = "ComunicadorInterno.Client.exe"; Sub = "Client" }
+        admin          = @{ File = "ComunicadorInterno.Admin.exe"; Sub = "Admin" }
+        "admin-simple" = @{ File = "ComunicadorInterno.AdminSimple.exe"; Sub = "AdminSimple" }
     }
     foreach ($app in $map.Keys) {
-        $payload = Join-Path $PayloadDir $map[$app]
+        $file = $map[$app].File
+        $sub = $map[$app].Sub
+        $payload = Join-Path $PayloadDir $file
+        $shareExe = Join-Path $ShareRootPath (Join-Path $sub $file)
         $sha = ""
         if (Test-Path -LiteralPath $payload) {
             $sha = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
         }
+        $packagePath = if (Test-Path -LiteralPath $shareExe) { $shareExe } else { $InstallPath }
         $body = @{
             app           = $app
             version       = $Version
-            packagePath   = $InstallPath
+            packagePath   = $packagePath
             packageSha256 = $sha
         } | ConvertTo-Json
         try {
             Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" `
                 -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 15 | Out-Null
-            Write-Host "  release/$app → $Version ($InstallPath)"
+            Write-Host "  release/$app → $Version ($packagePath)"
         }
         catch {
             Write-Warning "Nao registrou release/$app em $ServerUrl : $($_.Exception.Message)"
@@ -152,13 +159,20 @@ function Publish-SingleExe($project, $outDir, $version, [bool]$SelfContained = $
         Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
-function Clear-ShareKeepInstallOnly {
+function Clear-ShareKeepCanonical {
+    # Mantém Install.exe (mid/new) + pastas Client/Admin/AdminSimple (legado force via PackagePath).
     if (-not (Test-Path -LiteralPath $shareRoot)) {
         New-Item -ItemType Directory -Force -Path $shareRoot | Out-Null
         return
     }
+    $keep = @{
+        'Install.exe' = $true
+        'Client' = $true
+        'Admin' = $true
+        'AdminSimple' = $true
+    }
     Get-ChildItem -LiteralPath $shareRoot -Force | ForEach-Object {
-        if ($_.Name -ieq 'Install.exe') { return }
+        if ($keep.ContainsKey($_.Name)) { return }
         try {
             Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop
             Write-Host "Share removido: $($_.Name)"
@@ -166,6 +180,24 @@ function Clear-ShareKeepInstallOnly {
         catch {
             Write-Warning "Nao removeu $($_.FullName): $($_.Exception.Message)"
         }
+    }
+}
+
+function Publish-SharePayloads {
+    param([string]$PayloadDir)
+    $pairs = @(
+        @{ Sub = 'Client'; File = 'ComunicadorInterno.Client.exe' },
+        @{ Sub = 'Admin'; File = 'ComunicadorInterno.Admin.exe' },
+        @{ Sub = 'AdminSimple'; File = 'ComunicadorInterno.AdminSimple.exe' }
+    )
+    foreach ($p in $pairs) {
+        $src = Join-Path $PayloadDir $p.File
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        $destDir = Join-Path $shareRoot $p.Sub
+        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+        $dest = Join-Path $destDir $p.File
+        Copy-Item -Path $src -Destination $dest -Force
+        Write-Host "Share payload: $dest"
     }
 }
 
@@ -311,12 +343,14 @@ foreach ($item in $selected) {
         }
 
         New-Item -ItemType Directory -Force -Path $shareRoot | Out-Null
-        Clear-ShareKeepInstallOnly
+        Clear-ShareKeepCanonical
         $destExe = Join-Path $shareRoot $item.Exe
         Copy-Item -Path $srcExe -Destination $destExe -Force
         Write-Host "Share: $destExe"
+        Publish-SharePayloads -PayloadDir $payloadDir
         $publishedPaths += $destExe
-        Register-AppReleases -ServerUrl $serverUrl -Version $ver -InstallPath $destExe -PayloadDir $payloadDir
+        Register-AppReleases -ServerUrl $serverUrl -Version $ver -InstallPath $destExe `
+            -PayloadDir $payloadDir -ShareRootPath $shareRoot
         if ($head) { $state['Installer'] = $head }
         continue
     }
@@ -339,5 +373,5 @@ foreach ($p in $publishedPaths) {
     Write-Host "  $p"
 }
 Write-Host ""
-Write-Host "Share limpo: apenas Install.exe em $shareRoot"
+Write-Host "Share: Install.exe + Client/Admin/AdminSimple (compat legado + quiet update)"
 Write-Host "Forcar: .\publish.ps1 -All"
