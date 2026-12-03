@@ -61,6 +61,42 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
     }));
 });
 
+// Install.exe hospedado no server — frota SYSTEM baixa via HTTP quando SMB/UNC falha.
+// Rotas literais ANTES de /api/releases/{app}.
+var packagesDir = Path.Combine(dataDir, "packages");
+Directory.CreateDirectory(packagesDir);
+var installPackagePath = Path.Combine(packagesDir, "Install.exe");
+
+app.MapGet("/api/releases/install-package", () =>
+{
+    if (!File.Exists(installPackagePath))
+        return Results.NotFound(new { error = "Install.exe ainda não foi publicado no server" });
+    return Results.File(installPackagePath, "application/octet-stream", fileDownloadName: "Install.exe");
+});
+
+app.MapPut("/api/releases/install-package", async (HttpRequest request) =>
+{
+    Directory.CreateDirectory(packagesDir);
+    var tmp = installPackagePath + ".upload";
+    try
+    {
+        await using (var fs = File.Create(tmp))
+            await request.Body.CopyToAsync(fs);
+        if (new FileInfo(tmp).Length < 1024)
+            return Results.BadRequest(new { error = "pacote vazio" });
+        File.Copy(tmp, installPackagePath, overwrite: true);
+        return Results.Ok(new
+        {
+            path = installPackagePath,
+            bytes = new FileInfo(installPackagePath).Length
+        });
+    }
+    finally
+    {
+        try { File.Delete(tmp); } catch { /* ignore */ }
+    }
+});
+
 app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
 {
     var app = (body.App ?? "").Trim().ToLowerInvariant();

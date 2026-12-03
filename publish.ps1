@@ -61,6 +61,20 @@ function Register-AppReleases {
             Write-Warning "Nao registrou release/$app em $ServerUrl : $($_.Exception.Message)"
         }
     }
+
+    # Hospeda Install.exe no server (HTTP) — tarefa SYSTEM nao depende do UNC.
+    # Sempre preferir cópia local (share costuma estar locked logo após o Copy-Item).
+    $localFallback = Join-Path $root "ComunicadorInterno\Install.exe"
+    $uploadSrc = if (Test-Path -LiteralPath $localFallback) { $localFallback } else { $InstallPath }
+    try {
+        $mb = [math]::Round((Get-Item -LiteralPath $uploadSrc).Length / 1MB, 1)
+        Invoke-WebRequest -Method Put -Uri "$ServerUrl/api/releases/install-package" `
+            -InFile $uploadSrc -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
+        Write-Host "  install-package → ${mb}MB no server (from $uploadSrc)"
+    }
+    catch {
+        Write-Warning "Nao enviou Install.exe para $ServerUrl/api/releases/install-package : $($_.Exception.Message)"
+    }
 }
 
 function Read-PublishState {

@@ -23,7 +23,21 @@ internal static class ClientUpdateWorker
 
             var hub = new HubClient();
             hub.UseHttpBaseUrl(url);
-            _ = ReleaseUpdate.TryQuietUpdateIfNeededAsync(hub, "client").GetAwaiter().GetResult();
+            // true = disparou update; false = já atualizado ou falha engolida no gate
+            var started = ReleaseUpdate.TryQuietUpdateIfNeededAsync(hub, "client")
+                .GetAwaiter().GetResult();
+            if (started)
+                return 0;
+
+            // Se release pede update mas TryStart falhou (Install ausente), tenta refresh HTTP puro
+            try
+            {
+                var release = hub.GetReleaseAsync("client").GetAwaiter().GetResult();
+                if (ReleaseUpdate.LocalNeedsUpdate(release))
+                    return SilentInstallUpdate.TryStart("client", serverUrl: url) ? 0 : 1;
+            }
+            catch { /* ignore */ }
+
             return 0;
         }
         catch

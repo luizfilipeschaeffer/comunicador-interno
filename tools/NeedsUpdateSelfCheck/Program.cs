@@ -13,6 +13,19 @@ if (SilentInstallUpdate.ShouldRefresh("ABC", "ABC"))
 if (!SilentInstallUpdate.ShouldRefresh("AAA", "BBB"))
     throw new Exception("ShouldRefresh diferentes deve ser true");
 
+if (!string.Equals(SilentInstallUpdate.InstallPackageApiPath, "/api/releases/install-package",
+        StringComparison.Ordinal))
+    throw new Exception("InstallPackageApiPath canônico mudou");
+
+if (string.IsNullOrWhiteSpace(SilentInstallUpdate.ResolveServerUrl("http://example:5050/")))
+    throw new Exception("ResolveServerUrl deve aceitar hint");
+if (!string.Equals(SilentInstallUpdate.ResolveServerUrl("http://example:5050/"), "http://example:5050",
+        StringComparison.OrdinalIgnoreCase))
+    throw new Exception("ResolveServerUrl deve trimmar barra final");
+
+// ResolveFreshInstallExe: não deve lançar; com share/default pode retornar path
+_ = SilentInstallUpdate.ResolveFreshInstallExe();
+
 var expected = Path.Combine(
     SilentInstallUpdate.DefaultShareRoot.TrimEnd('\\', '/'),
     "Install.exe");

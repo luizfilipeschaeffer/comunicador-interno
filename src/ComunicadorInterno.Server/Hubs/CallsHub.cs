@@ -110,8 +110,7 @@ public class CallsHub(
 
         await KickForeignMacAsync(person.Id, mac);
         presence.SetOnline(person.Id, Context.ConnectionId, available: true, rawMac: mac);
-        if (!request.AsAdmin)
-            presence.SetUpdateState(person.Id, "ok");
+        // Não zerar update state aqui — agente reporta outdated/ok; Join forçando "ok" mascarava falha.
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(person.Id));
         var dto = ToDto(person, true);
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
@@ -187,8 +186,7 @@ public class CallsHub(
         presence.SetOnline(personId, Context.ConnectionId, effectiveAvailable, rawMac);
         if (!string.IsNullOrWhiteSpace(appVersion))
             presence.SetAppVersion(personId, appVersion);
-        if (!person.Sector.IsAdmin)
-            presence.SetUpdateState(personId, "ok");
+        // Não forçar "ok" no Join — preserva outdated/updating/failed até ReportUpdateState.
 
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(personId));
         await Clients.Others.SendAsync(HubEvents.PresenceChanged, personId, true);
@@ -199,8 +197,7 @@ public class CallsHub(
         var people = await SnapshotAsync();
         await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
 
-        // Update automático do client NÃO roda no Join — só às 12:30 no agente
-        // ou via PushClientUpdate (manual no Admin).
+        // Update automático do client NÃO roda no Join — tarefa --check-update / force Admin.
     }
 
     /// <summary>Tira do grupo + presença conexões do mesmo PersonId com outro MAC (PC emprestado).</summary>

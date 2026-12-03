@@ -32,7 +32,8 @@ public static class ReleaseUpdate
             var release = await hub.GetReleaseAsync(app, ct);
             if (!LocalNeedsUpdate(release))
                 return false;
-            return SilentInstallUpdate.TryStart(app);
+            // SYSTEM sem SMB: TryStart refresca via HTTP do ServerUrl do hub
+            return SilentInstallUpdate.TryStart(app, serverUrl: hub.ServerUrl);
         }
         catch
         {

@@ -21,8 +21,26 @@ internal static class InstallEngine
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "ComunicadorInterno", "Client");
 
-    /// <summary>HKLM InstallPath → default ProgramData.</summary>
-    public static string InstallDir => TryReadClientInstallDirFromRegistry() ?? DefaultClientInstallDir;
+    /// <summary>
+    /// Pasta real do Client: registry só se o exe existir lá; senão ProgramData se existir;
+    /// senão registry/default (install novo).
+    /// </summary>
+    public static string InstallDir
+    {
+        get
+        {
+            var reg = TryReadClientInstallDirFromRegistry();
+            if (!string.IsNullOrWhiteSpace(reg)
+                && File.Exists(Path.Combine(reg, ClientExeName)))
+                return reg;
+
+            var def = DefaultClientInstallDir;
+            if (File.Exists(Path.Combine(def, ClientExeName)))
+                return def;
+
+            return reg ?? def;
+        }
+    }
 
     public static string InstalledClientExePath => Path.Combine(InstallDir, ClientExeName);
 
@@ -510,11 +528,22 @@ internal static class InstallEngine
             if (!full.StartsWith(@"\\", StringComparison.Ordinal))
                 return false;
 
-            // Preferência: ProgramData (SYSTEM/Admin)
+            // Preferência: ProgramData (SYSTEM/Admin). Se ACL/copy falhar, caller segue no UNC.
             var programDataDir = ArpRegistration.InstallerDir;
-            Directory.CreateDirectory(programDataDir);
+            try { SilentInstallUpdate.EnsureInstallerDirAcl(); }
+            catch { Directory.CreateDirectory(programDataDir); }
+
             var localExe = Path.Combine(programDataDir, "Install.exe");
-            File.Copy(self, localExe, overwrite: true);
+            try
+            {
+                File.Copy(self, localExe, overwrite: true);
+            }
+            catch
+            {
+                // Cache local não gravável — QuietUpdateRunner pode rodar direto do UNC.
+                error = "Não foi possível atualizar Install.exe em ProgramData.";
+                return false;
+            }
 
             var forwarded = string.Join(" ",
                 args.Where(a => !string.Equals(a, "--local", StringComparison.OrdinalIgnoreCase))

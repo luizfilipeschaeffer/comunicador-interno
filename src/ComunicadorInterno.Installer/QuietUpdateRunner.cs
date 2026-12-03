@@ -76,29 +76,39 @@ internal static class QuietUpdateRunner
     private static bool UpdateClientIfNeeded()
     {
         var extracted = InstallEngine.ExtractClient();
-        if (!PayloadDiffers(InstallEngine.InstalledClientExePath, extracted))
+        var dest = InstallEngine.InstalledClientExePath;
+        if (!PayloadDiffers(dest, extracted))
             return false;
 
-        InstallEngine.KillByProcessName("ComunicadorInterno.Client");
-        Thread.Sleep(600);
-
         Directory.CreateDirectory(InstallEngine.InstallDir);
-        File.Copy(extracted, InstallEngine.InstalledClientExePath, overwrite: true);
+        // Rename+copy funciona com .exe em uso; File.Copy overwrite falha com serviço/agente vivos.
+        ReplaceExe(extracted, dest);
+
+        InstallEngine.KillByProcessName("ComunicadorInterno.Client");
+        Thread.Sleep(400);
+
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(
+                @"SOFTWARE\ComunicadorInterno\Client");
+            key?.SetValue("InstallPath", Path.GetFullPath(dest));
+        }
+        catch { /* best-effort */ }
 
         AutostartHelper.SetEnabled("ComunicadorInternoClient",
-            InstallEngine.InstalledClientExePath, enabled: false);
+            dest, enabled: false);
         AutostartHelper.SetEnabled("ComunicadorInternoClient",
-            InstallEngine.InstalledClientExePath, arguments: "--agent", enabled: true,
+            dest, arguments: "--agent", enabled: true,
             keepAliveEveryMinute: true);
 
-        try { InstallEngine.EnsureClientOnMachinePath(); } catch { /* ignore */ }
+        try { InstallEngine.EnsureClientOnMachinePath(InstallEngine.InstallDir); } catch { /* ignore */ }
 
         // Pós-update: instala serviço de presença (SYSTEM se possível) + espelha identidade
         try
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = InstallEngine.InstalledClientExePath,
+                FileName = dest,
                 Arguments = "--apply-pending",
                 CreateNoWindow = true,
                 UseShellExecute = false,
@@ -110,7 +120,7 @@ internal static class QuietUpdateRunner
 
         Process.Start(new ProcessStartInfo
         {
-            FileName = InstallEngine.InstalledClientExePath,
+            FileName = dest,
             Arguments = "--agent",
             UseShellExecute = true,
             WorkingDirectory = InstallEngine.InstallDir
@@ -122,7 +132,7 @@ internal static class QuietUpdateRunner
         string folder, string exeName, string shortcutName, Func<string> extract)
     {
         var extracted = extract();
-        var destDir = AppSelfInstall.ResolveUserInstallDir(folder);
+        var destDir = ResolveDesktopInstallDir(folder, exeName);
         var dest = Path.Combine(destDir, exeName);
         if (!PayloadDiffers(dest, extracted))
             return false;
@@ -130,10 +140,10 @@ internal static class QuietUpdateRunner
         var processName = Path.GetFileNameWithoutExtension(exeName);
 
         Directory.CreateDirectory(destDir);
+        ReplaceExe(extracted, dest);
         InstallEngine.KillByProcessName(processName);
-        Thread.Sleep(600);
+        Thread.Sleep(400);
 
-        File.Copy(extracted, dest, overwrite: true);
         AppSelfInstall.MarkUserInstalled(folder, dest);
         DesktopShortcut.Ensure(shortcutName, dest);
         // Relança só na bandeja (--background) — update imperceptível, sem janela na frente.
@@ -149,6 +159,52 @@ internal static class QuietUpdateRunner
         }
         catch { /* best-effort */ }
         return true;
+    }
+
+    /// <summary>Registry se o exe existir; senão pasta padrão LocalAppData.</summary>
+    private static string ResolveDesktopInstallDir(string folder, string exeName)
+    {
+        var registered = AppSelfInstall.TryReadRegisteredInstallDir(folder);
+        if (!string.IsNullOrWhiteSpace(registered)
+            && File.Exists(Path.Combine(registered, exeName)))
+            return registered;
+
+        var def = AppSelfInstall.UserInstallDir(folder);
+        if (File.Exists(Path.Combine(def, exeName)))
+            return def;
+
+        return registered ?? def;
+    }
+
+    /// <summary>
+    /// Troca .exe mesmo com processos mapeando o arquivo (Windows permite rename em uso).
+    /// </summary>
+    private static void ReplaceExe(string source, string dest)
+    {
+        var backup = dest + ".old";
+        try { if (File.Exists(backup)) File.Delete(backup); }
+        catch { /* processo ainda mapeia .old */ }
+
+        if (File.Exists(dest))
+            File.Move(dest, backup, overwrite: true);
+
+        try
+        {
+            File.Copy(source, dest, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (!File.Exists(dest) && File.Exists(backup))
+                    File.Move(backup, dest, overwrite: true);
+            }
+            catch { /* ignore */ }
+            throw;
+        }
+
+        try { File.Delete(backup); }
+        catch { /* em uso — limpa no próximo update */ }
     }
 
     private static void EnsureLogonOnlyAutostart(string taskName, string exePath)

@@ -23,8 +23,9 @@ internal static class ClientUpdateCheckTask
         if (!File.Exists(cmd))
             cmd = Path.Combine(SilentInstallUpdate.DefaultShareRoot, "Install.exe");
 
+        // Sempre --local quando for Install: evita SYSTEM depender do UNC no relaunch
         var args = File.Exists(cmd) && cmd.EndsWith("Install.exe", StringComparison.OrdinalIgnoreCase)
-            ? "--quiet --update --app client"
+            ? "--quiet --update --app client --local"
             : "--check-update";
 
         var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-upd-{Guid.NewGuid():N}.xml");
@@ -98,10 +99,12 @@ internal static class ClientUpdateCheckTask
 
     public static void RunNow(bool force = false)
     {
-        _ = force;
-        if (SilentInstallUpdate.TryStart("client"))
-            return;
+        // Preferir tarefa SYSTEM (escreve ProgramData / aplica quiet com Install local fresco).
+        // Fallback: TryStart no processo atual (user costuma ter UNC; HTTP cobre SYSTEM).
+        SilentInstallUpdate.TryRefreshLocal();
         RunSchtasks($"/Run /TN \"{TaskName}\"");
+        if (force)
+            SilentInstallUpdate.TryStart("client");
     }
 
     public static void Delete()
