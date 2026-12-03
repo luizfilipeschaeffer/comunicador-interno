@@ -487,7 +487,8 @@ internal static class InstallEngine
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ComunicadorInterno", "Installer");
             Directory.CreateDirectory(localDir);
-            var localExe = Path.Combine(localDir, "Install.exe");
+            // Preserva o nome (Install.exe vs InstallAdminSimple.exe) após relaunch de UNC.
+            var localExe = Path.Combine(localDir, Path.GetFileName(self));
 
             File.Copy(self, localExe, overwrite: true);
 

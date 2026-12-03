@@ -1,8 +1,8 @@
-# Publica o Install.exe (tudo-em-um) no share UNC.
-# Client/Admin entram so como payload embutido — o share fica so com Install.exe.
+# Publica Install.exe (full) e/ou InstallAdminSimple.exe no share UNC.
+# Client/Admin entram so como payload embutido.
 param(
     [switch]$All,
-    [ValidateSet('Admin', 'AdminSimple', 'Client', 'Installer', 'DiscoveryRelay')]
+    [ValidateSet('Admin', 'AdminSimple', 'Client', 'Installer', 'AdminSimpleInstaller', 'DiscoveryRelay')]
     [string[]]$Apps
 )
 
@@ -17,13 +17,35 @@ $stageRoot = Join-Path $root "ComunicadorInterno\.stage\$ver"
 $statePath = Join-Path $root "ComunicadorInterno\.publish-state.json"
 
 Write-Host "Versao: $ver"
-Write-Host "Share:  $shareRoot (somente Install.exe)"
+Write-Host "Share:  $shareRoot (Install.exe + InstallAdminSimple.exe)"
 Write-Host "Stage:  $stageRoot"
 
 function Assert-LastExitCode($step) {
     if ($LASTEXITCODE -ne 0) {
         throw "$step falhou (exit $LASTEXITCODE)."
     }
+}
+
+function Copy-FileRetry {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Destination,
+        [int]$Attempts = 5,
+        [int]$DelayMs = 800
+    )
+    $last = $null
+    for ($i = 1; $i -le $Attempts; $i++) {
+        try {
+            Copy-Item -LiteralPath $Path -Destination $Destination -Force -ErrorAction Stop
+            return $true
+        }
+        catch {
+            $last = $_
+            if ($i -lt $Attempts) { Start-Sleep -Milliseconds $DelayMs }
+        }
+    }
+    Write-Warning "Nao atualizou $Destination (em uso?). Fonte: $Path — $($last.Exception.Message)"
+    return $false
 }
 
 function Register-AppReleases {
@@ -134,7 +156,7 @@ function Test-PathsChanged($watchPaths, $sinceCommit) {
     return $false
 }
 
-function Publish-SingleExe($project, $outDir, $version, [bool]$SelfContained = $false) {
+function Publish-SingleExe($project, $outDir, $version, [bool]$SelfContained = $false, [string[]]$ExtraProps = @()) {
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     $sc = if ($SelfContained) { "true" } else { "false" }
     $extra = @()
@@ -142,6 +164,7 @@ function Publish-SingleExe($project, $outDir, $version, [bool]$SelfContained = $
         $extra += "-p:IncludeNativeLibrariesForSelfExtract=true"
         $extra += "-p:EnableCompressionInSingleFile=true"
     }
+    if ($ExtraProps) { $extra += $ExtraProps }
 
     dotnet publish $project `
         -c Release -r win-x64 --self-contained $sc `
@@ -167,6 +190,7 @@ function Clear-ShareKeepCanonical {
     }
     $keep = @{
         'Install.exe' = $true
+        'InstallAdminSimple.exe' = $true
         'Client' = $true
         'Admin' = $true
         'AdminSimple' = $true
@@ -196,8 +220,9 @@ function Publish-SharePayloads {
         $destDir = Join-Path $shareRoot $p.Sub
         New-Item -ItemType Directory -Force -Path $destDir | Out-Null
         $dest = Join-Path $destDir $p.File
-        Copy-Item -Path $src -Destination $dest -Force
-        Write-Host "Share payload: $dest"
+        if (Copy-FileRetry -Path $src -Destination $dest) {
+            Write-Host "Share payload: $dest"
+        }
     }
 }
 
@@ -218,15 +243,29 @@ function Clear-LocalPublishExtras {
     }
 }
 
+$installerProject = 'src/ComunicadorInterno.Installer/ComunicadorInterno.Installer.csproj'
 $catalog = @(
     @{
         Key = 'Installer'
         Exe = 'Install.exe'
-        Project = 'src/ComunicadorInterno.Installer/ComunicadorInterno.Installer.csproj'
+        Project = $installerProject
+        Flavor = 'Full'
         Watch = @(
             'src/ComunicadorInterno.Installer',
             'src/ComunicadorInterno.Client',
             'src/ComunicadorInterno.Admin',
+            'src/ComunicadorInterno.AdminSimple',
+            'src/ComunicadorInterno.Shared'
+        )
+        IsInstaller = $true
+    },
+    @{
+        Key = 'AdminSimpleInstaller'
+        Exe = 'InstallAdminSimple.exe'
+        Project = $installerProject
+        Flavor = 'AdminSimple'
+        Watch = @(
+            'src/ComunicadorInterno.Installer',
             'src/ComunicadorInterno.AdminSimple',
             'src/ComunicadorInterno.Shared'
         )
@@ -241,46 +280,51 @@ $catalog = @(
     }
 )
 
-# Aliases antigos → sempre viram Installer
-$aliasToInstaller = @('Admin', 'AdminSimple', 'Client', 'Installer')
+# Aliases → Installer full; AdminSimple → instalador separado
+$aliasToFullInstaller = @('Admin', 'Client', 'Installer')
 
 $state = Read-PublishState
 $head = Get-HeadCommit
 $selected = New-Object System.Collections.Generic.List[object]
 
+function Add-CatalogItem([string]$key) {
+    $item = $catalog | Where-Object { $_.Key -eq $key } | Select-Object -First 1
+    if (-not $item) { throw "Catalogo sem chave: $key" }
+    if ($selected | Where-Object { $_.Key -eq $key }) { return }
+    $selected.Add($item)
+}
+
 if ($Apps -and $Apps.Count -gt 0) {
-    $wantInstaller = $false
-    $wantRelay = $false
     foreach ($name in $Apps) {
-        if ($aliasToInstaller -contains $name) { $wantInstaller = $true }
-        elseif ($name -eq 'DiscoveryRelay') { $wantRelay = $true }
+        if ($aliasToFullInstaller -contains $name) { Add-CatalogItem 'Installer' }
+        elseif ($name -eq 'AdminSimple' -or $name -eq 'AdminSimpleInstaller') {
+            Add-CatalogItem 'AdminSimpleInstaller'
+        }
+        elseif ($name -eq 'DiscoveryRelay') { Add-CatalogItem 'DiscoveryRelay' }
         else { throw "App desconhecido: $name" }
-    }
-    if ($wantInstaller) {
-        $selected.Add(($catalog | Where-Object { $_.Key -eq 'Installer' } | Select-Object -First 1))
-    }
-    if ($wantRelay) {
-        $selected.Add(($catalog | Where-Object { $_.Key -eq 'DiscoveryRelay' } | Select-Object -First 1))
     }
 }
 elseif ($All) {
-    $selected.Add(($catalog | Where-Object { $_.Key -eq 'Installer' } | Select-Object -First 1))
+    Add-CatalogItem 'Installer'
+    Add-CatalogItem 'AdminSimpleInstaller'
 }
 else {
-    $installer = $catalog | Where-Object { $_.Key -eq 'Installer' } | Select-Object -First 1
-    $since = $state['Installer']
-    if (Test-PathsChanged $installer.Watch $since) {
-        $selected.Add($installer)
-        Write-Host "Mudancas detectadas: Installer (ou Client/Admin/Shared)"
-    }
-    else {
-        Write-Host "Sem mudancas: Installer (skip)"
+    foreach ($key in @('Installer', 'AdminSimpleInstaller')) {
+        $item = $catalog | Where-Object { $_.Key -eq $key } | Select-Object -First 1
+        $since = $state[$key]
+        if (Test-PathsChanged $item.Watch $since) {
+            Add-CatalogItem $key
+            Write-Host "Mudancas detectadas: $key"
+        }
+        else {
+            Write-Host "Sem mudancas: $key (skip)"
+        }
     }
 }
 
 if ($selected.Count -eq 0) {
     Write-Host ""
-    Write-Host "Nada a publicar. Use -All ou -Apps Installer."
+    Write-Host "Nada a publicar. Use -All, -Apps Installer ou -Apps AdminSimple."
     exit 0
 }
 
@@ -307,33 +351,48 @@ foreach ($item in $selected) {
 
     if ($item.IsInstaller) {
         Write-Host ""
-        Write-Host ">>> Installer"
+        Write-Host ">>> $($item.Key) (flavor $($item.Flavor))"
 
         $payloadDir = Join-Path $root "src\ComunicadorInterno.Installer\payload"
         New-Item -ItemType Directory -Force -Path $payloadDir | Out-Null
-        $clientStage = Join-Path $stageRoot "Client"
-        $adminStage = Join-Path $stageRoot "Admin"
         $adminSimpleStage = Join-Path $stageRoot "AdminSimple"
 
-        Write-Host "  (payload FDD) Client + Admin + AdminSimple..."
-        Publish-SingleExe $clientProj $clientStage $ver $false
-        Publish-SingleExe $adminProj $adminStage $ver $false
-        Publish-SingleExe $adminSimpleProj $adminSimpleStage $ver $false
+        if ($item.Flavor -eq 'AdminSimple') {
+            Write-Host "  (payload FDD) AdminSimple..."
+            Publish-SingleExe $adminSimpleProj $adminSimpleStage $ver $false
+            Copy-Item (Join-Path $adminSimpleStage "ComunicadorInterno.AdminSimple.exe") `
+                (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe") -Force
+            $sSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe")).Length / 1MB, 1)
+            Write-Host "  payload: AdminSimple=${sSize}MB"
+        }
+        else {
+            $clientStage = Join-Path $stageRoot "Client"
+            $adminStage = Join-Path $stageRoot "Admin"
 
-        Copy-Item (Join-Path $clientStage "ComunicadorInterno.Client.exe") (Join-Path $payloadDir "ComunicadorInterno.Client.exe") -Force
-        Copy-Item (Join-Path $adminStage "ComunicadorInterno.Admin.exe") (Join-Path $payloadDir "ComunicadorInterno.Admin.exe") -Force
-        Copy-Item (Join-Path $adminSimpleStage "ComunicadorInterno.AdminSimple.exe") (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe") -Force
-        $cSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.Client.exe")).Length / 1MB, 1)
-        $aSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.Admin.exe")).Length / 1MB, 1)
-        $sSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe")).Length / 1MB, 1)
-        Write-Host "  payloads: Client=${cSize}MB Admin=${aSize}MB AdminSimple=${sSize}MB"
+            Write-Host "  (payload FDD) Client + Admin + AdminSimple..."
+            Publish-SingleExe $clientProj $clientStage $ver $false
+            Publish-SingleExe $adminProj $adminStage $ver $false
+            Publish-SingleExe $adminSimpleProj $adminSimpleStage $ver $false
 
-        $stageDir = Join-Path $stageRoot "Installer"
-        Publish-SingleExe $item.Project $stageDir $ver $true
+            Copy-Item (Join-Path $clientStage "ComunicadorInterno.Client.exe") (Join-Path $payloadDir "ComunicadorInterno.Client.exe") -Force
+            Copy-Item (Join-Path $adminStage "ComunicadorInterno.Admin.exe") (Join-Path $payloadDir "ComunicadorInterno.Admin.exe") -Force
+            Copy-Item (Join-Path $adminSimpleStage "ComunicadorInterno.AdminSimple.exe") (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe") -Force
+            $cSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.Client.exe")).Length / 1MB, 1)
+            $aSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.Admin.exe")).Length / 1MB, 1)
+            $sSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe")).Length / 1MB, 1)
+            Write-Host "  payloads: Client=${cSize}MB Admin=${aSize}MB AdminSimple=${sSize}MB"
+        }
+
+        $stageDir = Join-Path $stageRoot $item.Key
+        $flavorProps = @("-p:InstallerFlavor=$($item.Flavor)")
+        Publish-SingleExe $item.Project $stageDir $ver $true $flavorProps
         $srcExe = Join-Path $stageDir $item.Exe
+        if (-not (Test-Path -LiteralPath $srcExe)) {
+            throw "Exe nao gerado: $srcExe"
+        }
 
         New-Item -ItemType Directory -Force -Path (Join-Path $root "ComunicadorInterno") | Out-Null
-        $localExe = Join-Path $root "ComunicadorInterno\Install.exe"
+        $localExe = Join-Path $root "ComunicadorInterno\$($item.Exe)"
         try {
             Copy-Item -Path $srcExe -Destination $localExe -Force
             Write-Host "Local: $localExe"
@@ -343,15 +402,33 @@ foreach ($item in $selected) {
         }
 
         New-Item -ItemType Directory -Force -Path $shareRoot | Out-Null
-        Clear-ShareKeepCanonical
+        if ($item.Flavor -eq 'Full') {
+            Clear-ShareKeepCanonical
+        }
         $destExe = Join-Path $shareRoot $item.Exe
-        Copy-Item -Path $srcExe -Destination $destExe -Force
-        Write-Host "Share: $destExe"
-        Publish-SharePayloads -PayloadDir $payloadDir
-        $publishedPaths += $destExe
-        Register-AppReleases -ServerUrl $serverUrl -Version $ver -InstallPath $destExe `
-            -PayloadDir $payloadDir -ShareRootPath $shareRoot
-        if ($head) { $state['Installer'] = $head }
+        if (Copy-FileRetry -Path $srcExe -Destination $destExe) {
+            Write-Host "Share: $destExe"
+        }
+
+        if ($item.Flavor -eq 'Full') {
+            Publish-SharePayloads -PayloadDir $payloadDir
+            # Register usa fallback local se o share estiver locked
+            Register-AppReleases -ServerUrl $serverUrl -Version $ver -InstallPath $destExe `
+                -PayloadDir $payloadDir -ShareRootPath $shareRoot
+        }
+        else {
+            # Compat legado: payload AdminSimple no share mesmo no instalador separado
+            $shareSimpleDir = Join-Path $shareRoot "AdminSimple"
+            New-Item -ItemType Directory -Force -Path $shareSimpleDir | Out-Null
+            $shareSimpleExe = Join-Path $shareSimpleDir "ComunicadorInterno.AdminSimple.exe"
+            if (Copy-FileRetry -Path (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe") -Destination $shareSimpleExe) {
+                Write-Host "Share payload: $shareSimpleExe"
+            }
+        }
+
+        $publishedPaths += $localExe
+        if (Test-Path -LiteralPath $destExe) { $publishedPaths += $destExe }
+        if ($head) { $state[$item.Key] = $head }
         continue
     }
 }
@@ -373,5 +450,5 @@ foreach ($p in $publishedPaths) {
     Write-Host "  $p"
 }
 Write-Host ""
-Write-Host "Share: Install.exe + Client/Admin/AdminSimple (compat legado + quiet update)"
+Write-Host "Share: Install.exe + InstallAdminSimple.exe + Client/Admin/AdminSimple"
 Write-Host "Forcar: .\publish.ps1 -All"

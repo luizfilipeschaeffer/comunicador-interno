@@ -39,9 +39,10 @@ public partial class App : System.Windows.Application
 
             if (!string.IsNullOrWhiteSpace(relaunchError))
             {
+                var exeName = System.IO.Path.GetFileName(Environment.ProcessPath) ?? "Install.exe";
                 MessageBox.Show(
                     "Não foi possível preparar o instalador a partir da rede.\n\n" + relaunchError +
-                    "\n\nCopie o Install.exe para a Área de Trabalho e execute de lá.",
+                    $"\n\nCopie o {exeName} para a Área de Trabalho e execute de lá.",
                     "Comunicador Interno — Instalador",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);

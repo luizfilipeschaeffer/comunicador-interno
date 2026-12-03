@@ -62,67 +62,52 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Width="260" Height="110" Margin="0,0,12,12" Padding="18,16" CornerRadius="12"
+                                        <Border Width="260" Height="56" Margin="0,0,12,10" Padding="14,10" CornerRadius="12"
                                                 Background="{Binding CardBackground}"
                                                 BorderBrush="{StaticResource BorderBrush}"
                                                 BorderThickness="1"
                                                 Cursor="Hand"
                                                 MouseLeftButtonUp="PersonCard_Click"
                                                 Tag="{Binding}">
-                                            <DockPanel LastChildFill="True">
-                                                <StackPanel DockPanel.Dock="Bottom"
-                                                            Visibility="{Binding ResponseVisible}">
-                                                    <TextBlock Text="{Binding ResponseHeader}" FontSize="12" FontWeight="SemiBold"
-                                                               Foreground="{Binding PrimaryTextBrush}"
-                                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                               MaxHeight="18"/>
-                                                    <TextBlock Text="{Binding ResponseBody}" FontSize="14" FontWeight="SemiBold"
-                                                               Foreground="{Binding PrimaryTextBrush}"
-                                                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                               MaxHeight="36"/>
-                                                </StackPanel>
-                                                <DockPanel>
-                                                    <Ellipse Width="14" Height="14" VerticalAlignment="Top" Margin="0,4,12,0"
-                                                             DockPanel.Dock="Left">
-                                                        <Ellipse.Style>
-                                                            <Style TargetType="Ellipse">
-                                                                <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                                                        <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Ellipse.Style>
-                                                    </Ellipse>
-                                                    <StackPanel>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="{Binding FavoriteGlyph}" FontSize="16"
-                                                                       Foreground="#FFB300" Margin="0,0,6,0"
-                                                                       VerticalAlignment="Center"
-                                                                       Visibility="{Binding FavoriteGlyphVisibility}"/>
-                                                            <TextBlock Text="{Binding DisplayName}" FontSize="18" FontWeight="SemiBold"
-                                                                       Foreground="{Binding PrimaryTextBrush}"
-                                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                                       MaxHeight="48"
-                                                                       VerticalAlignment="Center"
-                                                                       Cursor="Hand">
-                                                                <TextBlock.ContextMenu>
-                                                                    <ContextMenu DataContext="{Binding Path=PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                                                        <MenuItem Header="Forçar atualização"
-                                                                                  Click="ForceClientUpdate_Click"/>
-                                                                        <MenuItem Header="{Binding FavoriteMenuHeader}"
-                                                                                  Click="ToggleFavorite_Click"/>
-                                                                    </ContextMenu>
-                                                                </TextBlock.ContextMenu>
-                                                            </TextBlock>
-                                                        </StackPanel>
-                                                        <TextBlock Text="{Binding PresenceLabel}" FontSize="12"
-                                                                   Foreground="{Binding PresenceTextBrush}"
-                                                                   Margin="0,4,0,0"
-                                                                   Visibility="{Binding PresenceLabelVisibility}"/>
+                                            <DockPanel>
+                                                <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                         DockPanel.Dock="Left">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Fill" Value="{StaticResource OfflineBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsOnline}" Value="True">
+                                                                    <Setter Property="Fill" Value="{StaticResource OnlineBrush}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding FavoriteGlyph}" FontSize="14"
+                                                                   Foreground="#FFB300" Margin="0,0,6,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Visibility="{Binding FavoriteGlyphVisibility}"/>
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="16" FontWeight="SemiBold"
+                                                                   Foreground="{Binding PrimaryTextBrush}"
+                                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center"
+                                                                   Cursor="Hand">
+                                                            <TextBlock.ContextMenu>
+                                                                <ContextMenu DataContext="{Binding Path=PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                                    <MenuItem Header="Forçar atualização"
+                                                                              Click="ForceClientUpdate_Click"/>
+                                                                    <MenuItem Header="{Binding FavoriteMenuHeader}"
+                                                                              Click="ToggleFavorite_Click"/>
+                                                                </ContextMenu>
+                                                            </TextBlock.ContextMenu>
+                                                        </TextBlock>
                                                     </StackPanel>
-                                                </DockPanel>
+                                                    <TextBlock Text="{Binding PresenceLabel}" FontSize="11"
+                                                               Foreground="{Binding PresenceTextBrush}"
+                                                               Visibility="{Binding PresenceLabelVisibility}"/>
+                                                </StackPanel>
                                             </DockPanel>
                                         </Border>
                                     </DataTemplate>

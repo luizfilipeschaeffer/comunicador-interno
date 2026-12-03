@@ -54,9 +54,7 @@ public sealed record CallEventDto(
     string MessageBody,
     string BackgroundHex,
     IReadOnlyList<MessageResponseOptionDto> Responses,
-    DateTimeOffset SentAt,
-    bool IsEscalation = false,
-    string? EscalationInfo = null);
+    DateTimeOffset SentAt);
 
 public sealed record CallStatusDto(
     int CallId,

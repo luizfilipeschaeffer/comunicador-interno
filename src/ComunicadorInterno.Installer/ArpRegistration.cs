@@ -176,11 +176,14 @@ internal static class ArpRegistration
 
         Directory.CreateDirectory(InstallerDir);
         File.Copy(self, UninstallExePath, overwrite: true);
+#if !INSTALLER_ADMIN_SIMPLE
+        // Instalador full: cache Install.exe para quiet update. AdminSimple não sobrescreve.
         try
         {
             File.Copy(self, Path.Combine(InstallerDir, "Install.exe"), overwrite: true);
         }
         catch { /* ignore */ }
+#endif
     }
 
     private static void RegisterComponent(

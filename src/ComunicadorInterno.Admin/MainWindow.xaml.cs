@@ -1246,16 +1246,12 @@ public sealed class PersonCardVm : INotifyPropertyChanged
             case "delivered":
             case "offline":
             case "unavailable":
-            case "escalated":
-            case "unanswered":
                 MarkWaiting();
                 StatusLabel = status.Status switch
                 {
                     "delivered" => $"Entregue: {title}",
                     "offline" => $"Offline: {title}",
                     "unavailable" => $"Indisponível: {title}",
-                    "escalated" => $"Encaminhado ao gestor: {title}",
-                    "unanswered" => $"Sem gestor online: {title}",
                     _ => $"Enviada: {title}"
                 };
                 break;

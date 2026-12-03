@@ -237,8 +237,14 @@ public partial class MainWindow : Window
     private void OnCallStatus(CallStatusDto status) =>
         Dispatcher.Invoke(() =>
         {
-            if (_people.TryGetValue(status.ToPersonId, out var card))
-                card.ApplyStatus(status);
+            if (!_people.TryGetValue(status.ToPersonId, out var card))
+                return;
+
+            card.ApplyStatus(status);
+            if (status.Status != "seen")
+                return;
+
+            ResponsePopupWindow.Show(this, card.ResponseHeader, card.ResponseBody);
         });
 
     private void OnIncomingCall(CallEventDto call) =>

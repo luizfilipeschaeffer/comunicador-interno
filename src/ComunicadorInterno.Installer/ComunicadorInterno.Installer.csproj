@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InstallerFlavor Condition="'$(InstallerFlavor)' == ''">Full</InstallerFlavor>
     <AssemblyName>Install</AssemblyName>
     <RootNamespace>ComunicadorInterno.Installer</RootNamespace>
     <Product>Comunicador Interno</Product>
@@ -22,16 +23,22 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(InstallerFlavor)' == 'AdminSimple'">
+    <AssemblyName>InstallAdminSimple</AssemblyName>
+    <AssemblyTitle>Comunicador Interno — Instalador Admin Simples</AssemblyTitle>
+    <DefineConstants>$(DefineConstants);INSTALLER_ADMIN_SIMPLE</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\ComunicadorInterno.Shared\ComunicadorInterno.Shared.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="payload\ComunicadorInterno.Client.exe"
-                      Condition="Exists('payload\ComunicadorInterno.Client.exe')"
+                      Condition="'$(InstallerFlavor)' != 'AdminSimple' And Exists('payload\ComunicadorInterno.Client.exe')"
                       LogicalName="payload.client.exe" />
     <EmbeddedResource Include="payload\ComunicadorInterno.Admin.exe"
-                      Condition="Exists('payload\ComunicadorInterno.Admin.exe')"
+                      Condition="'$(InstallerFlavor)' != 'AdminSimple' And Exists('payload\ComunicadorInterno.Admin.exe')"
                       LogicalName="payload.admin.exe" />
     <EmbeddedResource Include="payload\ComunicadorInterno.AdminSimple.exe"
                       Condition="Exists('payload\ComunicadorInterno.AdminSimple.exe')"
