@@ -5,12 +5,13 @@ namespace ComunicadorInterno.Client;
 
 /// <summary>
 /// Tray / hub: update silencioso via Install.exe (GitHub Releases / HTTP → quiet update).
-/// Ponte legado: PackagePath = arquivo local Client.exe (só se existir no disco).
+/// Force Admin: compara versão; se já atualizado → ok; se falhar start → failed; senão updating.
 /// </summary>
 internal sealed class ClientSilentUpdater
 {
     private readonly HubClient _hub;
     private readonly Func<int?> _personId;
+    private int _finalizeGen;
 
     public ClientSilentUpdater(HubClient hub, Func<int?> personId)
     {
@@ -23,23 +24,65 @@ internal sealed class ClientSilentUpdater
         if (!string.Equals(update.App, "client", StringComparison.OrdinalIgnoreCase))
             return;
 
+        // Já na versão pedida (ou mais nova) — limpa "Atualizando…" no Admin
+        if (!AppVersion.IsNewer(update.Version, AppVersion.Current))
+        {
+            _ = ReportStateAsync("ok");
+            return;
+        }
+
         var quiet = SilentInstallUpdate.TryStart("client", update.PackagePath, _hub.ServerUrl);
-        ClientUpdateCheckTask.RunNow(force: true);
+        // Tarefa SYSTEM como reforço (sem segundo TryStart no user — evita race)
+        ClientUpdateCheckTask.RunNow(force: false);
 
         if (!quiet)
-            TryLegacyLocalClientApply(update);
+        {
+            if (TryLegacyLocalClientApply(update))
+            {
+                _ = ReportStateAsync("updating");
+                _ = FinalizeAfterDelayAsync(update.Version);
+                return;
+            }
 
-        _ = ReportUpdatingAsync();
+            _ = ReportStateAsync("failed");
+            return;
+        }
+
+        _ = ReportStateAsync("updating");
+        _ = FinalizeAfterDelayAsync(update.Version);
     }
 
     public async Task CheckNowAsync()
     {
         try
         {
-            // GitHub latest → se inferior, baixa Install.exe e quiet update
-            await ReleaseUpdate.TryQuietUpdateIfNeededAsync(_hub, "client");
+            var started = await ReleaseUpdate.TryQuietUpdateIfNeededAsync(_hub, "client");
+            if (started)
+                _ = ReportStateAsync("updating");
         }
         catch { /* silencioso */ }
+    }
+
+    /// <summary>
+    /// Se o Install no-op (mesmo payload) ou travar, o agente sobrevive: após delay
+    /// reporta ok/failed conforme a versão local vs alvo.
+    /// Se o processo foi morto pelo Install, esta task morre junto — o novo agente reporta no Join.
+    /// </summary>
+    private async Task FinalizeAfterDelayAsync(string? targetVersion)
+    {
+        var gen = Interlocked.Increment(ref _finalizeGen);
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(90));
+            if (gen != Volatile.Read(ref _finalizeGen))
+                return;
+
+            if (!AppVersion.IsNewer(targetVersion, AppVersion.Current))
+                await ReportStateAsync("ok");
+            else
+                await ReportStateAsync("failed");
+        }
+        catch { /* ignore */ }
     }
 
     /// <summary>
@@ -76,11 +119,11 @@ internal sealed class ClientSilentUpdater
         }
     }
 
-    private async Task ReportUpdatingAsync()
+    private async Task ReportStateAsync(string state)
     {
         var personId = _personId();
         if (personId is not int id) return;
-        try { await _hub.ReportUpdateStateAsync(id, "updating"); }
+        try { await _hub.ReportUpdateStateAsync(id, state); }
         catch { /* ignore */ }
     }
 }

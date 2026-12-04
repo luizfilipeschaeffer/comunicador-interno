@@ -207,6 +207,16 @@ public partial class MainWindow : Window
         if (_identity.PersonId is not int id) return;
         try
         {
+            // Preferir GitHub latest; fallback metadados do server LAN
+            var ghNewer = await ReleaseUpdate.TryGetNewerGitHubAsync(AppVersion.Current, ct);
+            if (ghNewer is not null)
+            {
+                await _hub.ReportUpdateStateAsync(id, "outdated", ct);
+                if (_updater is not null)
+                    _ = _updater.CheckNowAsync();
+                return;
+            }
+
             var current = Environment.ProcessPath;
             var release = await _hub.GetReleaseAsync("client", ct);
             var outdated = release is not null

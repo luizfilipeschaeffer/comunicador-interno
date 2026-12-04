@@ -264,21 +264,34 @@ public class CallsHub(
             throw new HubException("Colaborador offline ou desinstalado — não é possível forçar update agora.");
 
         var dto = await BuildClientUpdateDtoAsync();
+        var localVer = presence.GetAppVersion(targetPersonId);
+        if (!AppVersion.IsNewer(dto.Version, localVer))
+        {
+            // Já na versão alvo — não deixa o card preso em "Atualizando…"
+            presence.SetUpdateState(targetPersonId, "ok");
+            await Clients.Others.SendAsync(HubEvents.PersonUpserted, ToDto(target, online: true));
+            return;
+        }
+
         await Clients.Group(GroupFor(targetPersonId)).SendAsync(HubEvents.UpdateAvailable, dto);
         presence.SetUpdateState(targetPersonId, "updating");
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, ToDto(target, online: true));
     }
 
     /// <summary>
-    /// PackagePath = URL HTTPS do Install.exe no GitHub Releases (mid/new baixam e rodam quiet).
-    /// Fallback = latest release download URL.
+    /// Preferir latest do GitHub; fallback AppReleases no DB.
+    /// PackagePath = URL HTTPS do Install.exe.
     /// </summary>
     private async Task<UpdateAvailableDto> BuildClientUpdateDtoAsync()
     {
+        var gh = await GitHubRelease.TryGetLatestAsync();
+        if (gh is not null)
+            return new UpdateAvailableDto("client", gh.Version, gh.InstallDownloadUrl, null);
+
         var release = await db.AppReleases.AsNoTracking()
             .FirstOrDefaultAsync(r => r.App == "client");
         if (release is null || string.IsNullOrWhiteSpace(release.Version))
-            throw new HubException("Nenhum release de client registrado no servidor.");
+            throw new HubException("Nenhum release de client no GitHub nem no servidor.");
 
         var packagePath = release.PackagePath?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(packagePath)

@@ -134,6 +134,26 @@ public sealed class PresenceTracker
         return entry.State;
     }
 
+    /// <summary>
+    /// Expira "updating" órfãos e devolve personIds que viraram "failed"
+    /// (para o Admin receber PersonUpserted e sair de "Atualizando…").
+    /// </summary>
+    public IReadOnlyList<int> SweepExpiredUpdating()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var flipped = new List<int>();
+        foreach (var kv in _updateStates)
+        {
+            if (kv.Value.State != "updating")
+                continue;
+            if (now - kv.Value.Since <= UpdatingExpire)
+                continue;
+            _updateStates[kv.Key] = ("failed", now);
+            flipped.Add(kv.Key);
+        }
+        return flipped;
+    }
+
     public IReadOnlyCollection<string> GetConnections(int personId)
     {
         if (!_online.TryGetValue(personId, out var set))

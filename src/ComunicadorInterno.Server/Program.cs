@@ -21,6 +21,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSignalR();
 builder.Services.AddHostedService<LanDiscoveryBeacon>();
+builder.Services.AddHostedService<UpdateStateSweeper>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.AllowAnyHeader().AllowAnyMethod().SetIsOriginAllowed(_ => true).AllowCredentials()));
 
