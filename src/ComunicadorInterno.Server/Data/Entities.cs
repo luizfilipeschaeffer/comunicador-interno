@@ -20,6 +20,8 @@ public class Person
     public string? Extension { get; set; }
     public string MachineId { get; set; } = "";
     public string MacAddress { get; set; } = "";
+    /// <summary>Windows MachineGuid — desambigua PCs quando MAC era virtual/compartilhado.</summary>
+    public string? MachineGuid { get; set; }
     public string? LastIpAddress { get; set; }
     public string? HostName { get; set; }
     public DateTimeOffset? LastSeenAt { get; set; }

@@ -103,7 +103,8 @@ internal sealed class ServicePresenceLoop : IDisposable
                     {
                         AppFileLog.Info(LogApp,
                             $"service join try personId={pid} machine={machineId} name={identity.FullName}");
-                        await hub.JoinAsync(pid, AppVersion.Current, available: false, machineId, ct);
+                        await hub.JoinAsync(
+                            pid, AppVersion.Current, available: false, machineId, identity.MachineGuid, ct);
                         me = hub.Me;
                     }
                     catch (Exception ex)
@@ -119,7 +120,7 @@ internal sealed class ServicePresenceLoop : IDisposable
 
                 if (me is null)
                 {
-                    var known = await hub.FindByMachineAsync(machineId, ct);
+                    var known = await hub.FindByMachineAsync(machineId, identity.MachineGuid, ct);
                     if (known is not null && !known.IsAdmin)
                     {
                         AppFileLog.Info(LogApp,
@@ -129,7 +130,8 @@ internal sealed class ServicePresenceLoop : IDisposable
                         identity.SectorName = known.SectorName;
                         identity.IsManager = known.IsManager;
                         MachineIdentityStore.Save(identity);
-                        await hub.JoinAsync(known.Id, AppVersion.Current, available: false, machineId, ct);
+                        await hub.JoinAsync(
+                            known.Id, AppVersion.Current, available: false, machineId, identity.MachineGuid, ct);
                         me = hub.Me;
                     }
                     else

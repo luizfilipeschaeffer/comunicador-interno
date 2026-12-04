@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.HasIndex(x => x.MachineId).IsUnique();
             e.HasIndex(x => x.MacAddress);
+            e.HasIndex(x => x.MachineGuid);
             e.HasOne(x => x.Sector).WithMany(x => x.People).HasForeignKey(x => x.SectorId);
         });
 

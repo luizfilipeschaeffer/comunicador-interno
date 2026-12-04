@@ -135,7 +135,8 @@ public partial class MainWindow : Window
                         || !AppConstants.IsAllowedClientSector(_identity.SectorName))
                     {
                         var known = await _hub.FindByMachineAsync(
-                            AppConstants.MachineIdForRole(_identity.MachineId, asAdmin: false), ct);
+                            AppConstants.MachineIdForRole(_identity.MachineId, asAdmin: false),
+                            _identity.MachineGuid, ct);
                         if (known is null || known.IsAdmin)
                         {
                             Dispatcher.Invoke(ShowSetup);

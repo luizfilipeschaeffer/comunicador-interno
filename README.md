@@ -37,12 +37,30 @@ Firewall do Linux: liberar a porta TCP do Server, `5051/udp` e, se for usar a UI
 
 ### Consultar o banco no browser (`sqlite-web`)
 
-A stack sobe um sidecar **coleifer/sqlite-web** no mesmo volume `/data` (somente leitura):
+A stack sobe um sidecar **coleifer/sqlite-web** no **mesmo volume** `/data` (somente leitura):
 
-- Local (Docker Desktop): http://127.0.0.1:5052  
-- Produção (LAN): `http://IP_DO_SERVIDOR:5052`
+| Ambiente | URL |
+|----------|-----|
+| **Produção (Portainer)** | `http://IP_DO_SERVIDOR:5052` — este é o DB real |
+| Dev local (Docker Desktop) | http://127.0.0.1:5052 — só o `./data` local (stub) |
 
 Sem autenticação — use só na LAN/VPN, ou feche a porta 5052 no firewall quando não precisar. Porta: `SQLITE_WEB_PORT` (default `5052`).
+
+```powershell
+.\start-sqlite-web.ps1 -ProdHint   # imprime URL do Server de produção
+.\start-sqlite-web.ps1             # sobe UI no DB local de dev
+```
+
+**Não apague** linhas no sqlite-web. No Admin use **Remover pessoa** (`IsActive=false`).
+
+### Identidade de máquina (MAC Npcap / loopback)
+
+O MAC `02:00:4C:4F:4F:50` (Npcpcap/Loopback) é **igual em vários PCs** e já misturou identidades (ex. Guinther ↔ outro host).
+
+1. Deploy **Server** + **Client** + **Admin** com o `HardwareId` que ignora loopback/Npcpcap e grava `MachineGuid`.
+2. Reinicie o serviço Client / abra o Admin nos PCs afetados — rebind automático (heal por hostname/guid).
+3. Se restar card zumbi com MAC `02004C4F4F50` e hostname errado: no Admin, **Remover pessoa** (não DELETE no SQL).
+4. Confira logs: `%ProgramData%\ComunicadorInterno\Logs\` e `GET /api/people` (MACs distintos por hostname).
 
 Localmente (fora do Portainer), um arquivo `.env` na pasta do compose continua funcionando (o Compose lê sozinho para `${VAR}`).
 

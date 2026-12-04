@@ -5,6 +5,7 @@ using ComunicadorInterno.Shared;
 using Microsoft.EntityFrameworkCore;
 
 PersonMachine.SelfCheck();
+HardwareId.SelfCheck();
 AppFileLog.SelfCheck();
 CallBusyRules.SelfCheck();
 

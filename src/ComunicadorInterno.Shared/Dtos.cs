@@ -10,7 +10,8 @@ public sealed record RegisterPersonRequest(
     bool Reassociate = false,
     string? IpAddress = null,
     string? HostName = null,
-    bool IsManager = false);
+    bool IsManager = false,
+    string? MachineGuid = null);
 
 public sealed record PersonDto(
     int Id,

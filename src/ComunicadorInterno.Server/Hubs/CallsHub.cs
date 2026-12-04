@@ -58,15 +58,20 @@ public class CallsHub(
         }
 
         // Uma pessoa por (MAC + papel). Admin e Client na mesma máquina não se sobrescrevem.
-        var person = await FindPersonForRegisterAsync(machineId, mac, request.AsAdmin);
+        var person = await FindPersonForRegisterAsync(
+            machineId, mac, request.AsAdmin,
+            machineGuid: request.MachineGuid,
+            hostName: request.HostName);
         var isManager = !request.AsAdmin && request.IsManager;
 
         if (person is null)
         {
+            await EnsureNoMacHostCollisionAsync(mac, request.HostName, request.AsAdmin, exceptPersonId: null);
             person = new Person
             {
                 MachineId = machineId,
                 MacAddress = mac,
+                MachineGuid = NormalizeGuid(request.MachineGuid),
                 FullName = request.FullName.Trim(),
                 SectorId = sector.Id,
                 Sector = sector,
@@ -76,6 +81,7 @@ public class CallsHub(
         }
         else if (!person.IsActive)
         {
+            await EnsureNoMacHostCollisionAsync(mac, request.HostName, request.AsAdmin, person.Id);
             // Cadastro explícito com nome reativa a estação (FindByMachine não devolve inativos).
             person.FullName = request.FullName.Trim();
             person.SectorId = sector.Id;
@@ -87,6 +93,7 @@ public class CallsHub(
         }
         else
         {
+            await EnsureNoMacHostCollisionAsync(mac, request.HostName, request.AsAdmin, person.Id);
             // Ativo: não sobrescreve nome (Admin pode ter renomeado). Reassociate = troca explícita.
             if (request.Reassociate)
                 person.FullName = request.FullName.Trim();
@@ -98,7 +105,7 @@ public class CallsHub(
             person.ClientUninstalled = false;
         }
 
-        ApplyHardware(person, machineId, mac, request.IpAddress, request.HostName);
+        ApplyHardware(person, machineId, mac, request.IpAddress, request.HostName, request.MachineGuid);
         await db.SaveChangesAsync();
         await db.Entry(person).Reference(p => p.Sector).LoadAsync();
 
@@ -116,42 +123,145 @@ public class CallsHub(
         return dto;
     }
 
-    public async Task<PersonDto?> FindByMachine(string machineId)
+    public async Task<PersonDto?> FindByMachine(string machineId, string? machineGuid = null)
     {
         var key = (machineId ?? "").Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(key))
+        if (string.IsNullOrWhiteSpace(key) && string.IsNullOrWhiteSpace(machineGuid))
             return null;
 
         var asAdmin = key.EndsWith(AppConstants.AdminMachineSuffix, StringComparison.Ordinal);
-        var qualified = AppConstants.MachineIdForRole(key, asAdmin);
+        var qualified = string.IsNullOrWhiteSpace(key)
+            ? ""
+            : AppConstants.MachineIdForRole(key, asAdmin);
         var mac = AppConstants.RawMacFromMachineId(qualified);
 
-        var person = await FindPersonForRegisterAsync(qualified, mac, asAdmin, activeOnly: true, migrateId: false);
+        var person = await FindPersonForRegisterAsync(
+            qualified, mac, asAdmin, activeOnly: true, migrateId: false, machineGuid: machineGuid);
         return person is null ? null : ToDto(person, presence.IsOnline(person.Id));
     }
 
     private async Task<Person?> FindPersonForRegisterAsync(
-        string machineId, string mac, bool asAdmin, bool activeOnly = false, bool migrateId = true)
+        string machineId,
+        string mac,
+        bool asAdmin,
+        bool activeOnly = false,
+        bool migrateId = true,
+        string? machineGuid = null,
+        string? hostName = null)
     {
-        // Match exato do MachineId (MAC ou MAC|ADM)
-        var person = await db.People.Include(p => p.Sector)
-            .FirstOrDefaultAsync(p => p.MachineId == machineId && (!activeOnly || p.IsActive));
-        if (person is not null)
-            return person;
+        var guid = NormalizeGuid(machineGuid);
 
-        // Legado: pessoa com MachineId/Mac = MAC cru, filtrada pelo papel
-        var candidates = await db.People.Include(p => p.Sector)
-            .Where(p => (!activeOnly || p.IsActive) && (p.MachineId == mac || p.MacAddress == mac))
+        // 1) MachineGuid + papel (sobrevive a troca de MAC virtual→físico)
+        if (!string.IsNullOrWhiteSpace(guid))
+        {
+            var byGuid = await db.People.Include(p => p.Sector)
+                .Where(p => (!activeOnly || p.IsActive) && p.MachineGuid == guid)
+                .ToListAsync();
+            var hit = byGuid.FirstOrDefault(p => p.Sector.IsAdmin == asAdmin);
+            if (hit is not null)
+            {
+                if (migrateId && !string.IsNullOrWhiteSpace(machineId) && hit.MachineId != machineId)
+                    hit.MachineId = machineId;
+                return hit;
+            }
+        }
+
+        // 2) Match exato do MachineId (MAC ou MAC|ADM) — ignora MAC unstable compartilhado
+        if (!string.IsNullOrWhiteSpace(machineId) && !HardwareId.IsUnstableMac(machineId))
+        {
+            var person = await db.People.Include(p => p.Sector)
+                .FirstOrDefaultAsync(p => p.MachineId == machineId && (!activeOnly || p.IsActive));
+            if (person is not null)
+                return person;
+        }
+
+        // 3) MAC físico + papel
+        if (!string.IsNullOrWhiteSpace(mac) && !HardwareId.IsUnstableMac(mac))
+        {
+            var candidates = await db.People.Include(p => p.Sector)
+                .Where(p => (!activeOnly || p.IsActive) && (p.MachineId == mac || p.MacAddress == mac
+                    || p.MachineId == mac + AppConstants.AdminMachineSuffix))
+                .ToListAsync();
+
+            var person = candidates.FirstOrDefault(p => p.Sector.IsAdmin == asAdmin);
+            if (person is not null)
+            {
+                if (migrateId && !string.IsNullOrWhiteSpace(machineId) && person.MachineId != machineId)
+                    person.MachineId = machineId;
+                return person;
+            }
+        }
+
+        // 4) Heal: mesmo HostName + papel com MAC unstable antigo → migra para MAC novo
+        var host = (hostName ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(host) && !string.IsNullOrWhiteSpace(mac) && !HardwareId.IsUnstableMac(mac))
+        {
+            var byHost = await db.People.Include(p => p.Sector)
+                .Where(p => (!activeOnly || p.IsActive) && p.HostName != null)
+                .ToListAsync();
+            var heal = byHost.FirstOrDefault(p =>
+                p.Sector.IsAdmin == asAdmin
+                && string.Equals(p.HostName, host, StringComparison.OrdinalIgnoreCase)
+                && HardwareId.IsUnstableMac(p.MacAddress));
+            if (heal is not null)
+            {
+                AppFileLog.Warn("Server",
+                    $"heal unstable mac personId={heal.Id} name={heal.FullName} old={heal.MacAddress} new={mac} host={host}");
+                if (migrateId && !string.IsNullOrWhiteSpace(machineId))
+                    heal.MachineId = machineId;
+                heal.MacAddress = mac;
+                return heal;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Mesmo MAC (não-unstable) + mesmo papel + outro HostName = colisão — não misturar PCs.
+    /// </summary>
+    private async Task EnsureNoMacHostCollisionAsync(
+        string mac, string? hostName, bool asAdmin, int? exceptPersonId)
+    {
+        if (string.IsNullOrWhiteSpace(mac) || HardwareId.IsUnstableMac(mac))
+            return;
+        var host = (hostName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(host))
+            return;
+
+        var others = await db.People.Include(p => p.Sector)
+            .Where(p => p.IsActive
+                && (exceptPersonId == null || p.Id != exceptPersonId)
+                && (p.MacAddress == mac
+                    || p.MachineId == mac
+                    || p.MachineId == mac + AppConstants.AdminMachineSuffix))
             .ToListAsync();
 
-        person = candidates.FirstOrDefault(p => p.Sector.IsAdmin == asAdmin);
-        if (migrateId && person is not null && person.MachineId != machineId)
-            person.MachineId = machineId; // migra para id qualificado
-        return person;
+        var clash = others.FirstOrDefault(p =>
+            p.Sector.IsAdmin == asAdmin
+            && !string.IsNullOrWhiteSpace(p.HostName)
+            && !string.Equals(p.HostName, host, StringComparison.OrdinalIgnoreCase));
+        if (clash is null)
+            return;
+
+        AppFileLog.Warn("Server",
+            $"mac/host collision reject mac={mac} offeredHost={host} heldBy={clash.Id}:{clash.FullName}@{clash.HostName}");
+        throw new HubException(
+            $"MAC {mac} já está ligado a '{clash.FullName}' ({clash.HostName}). Não pode registrar '{host}' no mesmo papel.");
+    }
+
+    private static string? NormalizeGuid(string? machineGuid)
+    {
+        var g = (machineGuid ?? "").Trim();
+        return string.IsNullOrWhiteSpace(g) ? null : g.ToUpperInvariant();
     }
 
     public async Task Join(
-        int personId, string? appVersion = null, bool available = true, string? machineId = null)
+        int personId,
+        string? appVersion = null,
+        bool available = true,
+        string? machineId = null,
+        string? machineGuid = null)
     {
         var person = await db.People.Include(p => p.Sector)
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
@@ -163,20 +273,44 @@ public class CallsHub(
             AppFileLog.Warn("Server", $"join reject personId={personId}: MachineId vazio");
             throw new HubException("MachineId é obrigatório no Join.");
         }
-        if (!PersonMachine.Matches(machineId, person.MachineId, person.MacAddress))
+
+        var guid = NormalizeGuid(machineGuid);
+        var macOk = PersonMachine.Matches(machineId, person.MachineId, person.MacAddress);
+        var guidOk = !string.IsNullOrWhiteSpace(guid)
+            && !string.IsNullOrWhiteSpace(person.MachineGuid)
+            && string.Equals(guid, person.MachineGuid, StringComparison.OrdinalIgnoreCase);
+
+        // Heal Join: PersonId certo (MachineGuid) mas MAC mudou de Npcap→físico
+        if (!macOk && guidOk && !HardwareId.IsUnstableMac(machineId))
+        {
+            var newMac = AppConstants.RawMacFromMachineId(machineId);
+            AppFileLog.Warn("Server",
+                $"join heal mac personId={personId} old={person.MacAddress} new={newMac} guid={guid}");
+            person.MachineId = AppConstants.MachineIdForRole(machineId, person.Sector.IsAdmin);
+            person.MacAddress = newMac;
+            person.UpdatedAt = DateTimeOffset.UtcNow;
+            macOk = true;
+        }
+
+        if (!macOk)
         {
             AppFileLog.Warn("Server",
                 $"join reject personId={personId} offered={machineId} stored={person.MachineId}/{person.MacAddress} name={person.FullName}");
             throw new HubException("MachineId não corresponde a esta pessoa.");
         }
+
         var rawMac = AppConstants.RawMacFromMachineId(machineId);
+        if (!string.IsNullOrWhiteSpace(guid))
+            person.MachineGuid = guid;
 
         if (person.ClientUninstalled)
         {
             person.ClientUninstalled = false;
             person.UpdatedAt = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
         }
+
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync();
 
         await KickForeignMacAsync(personId, rawMac);
 
@@ -306,10 +440,14 @@ public class CallsHub(
             "client", release.Version, packagePath, release.PackageSha256);
     }
 
-    private static void ApplyHardware(Person person, string machineId, string mac, string? ip, string? hostName)
+    private static void ApplyHardware(
+        Person person, string machineId, string mac, string? ip, string? hostName, string? machineGuid = null)
     {
         person.MachineId = machineId;
-        person.MacAddress = string.IsNullOrWhiteSpace(person.MacAddress) ? mac : mac;
+        person.MacAddress = mac;
+        var guid = NormalizeGuid(machineGuid);
+        if (!string.IsNullOrWhiteSpace(guid))
+            person.MachineGuid = guid;
         if (!string.IsNullOrWhiteSpace(ip))
             person.LastIpAddress = ip.Trim();
         if (!string.IsNullOrWhiteSpace(hostName))

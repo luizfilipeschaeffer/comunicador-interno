@@ -23,6 +23,8 @@ public sealed class LocalIdentity
     public bool IsManager { get; set; }
     public string? LastIpAddress { get; set; }
     public string? HostName { get; set; }
+    /// <summary>Windows MachineGuid — identidade estável além do MAC.</summary>
+    public string? MachineGuid { get; set; }
 }
 
 public static class LocalStore
@@ -72,7 +74,7 @@ public static class LocalStore
         File.WriteAllText(path, JsonSerializer.Serialize(identity, JsonOptions));
     }
 
-    /// <summary>Garante MachineId=MAC atual (sempre sobrescreve) e atualiza IP/hostname.</summary>
+    /// <summary>Garante MachineId=MAC atual (sempre sobrescreve) e atualiza IP/hostname/guid.</summary>
     public static void EnsureHardwareIdentity(LocalIdentity identity)
     {
         var hw = HardwareId.Get();
@@ -80,5 +82,7 @@ public static class LocalStore
         identity.MachineId = hw.MacAddress;
         identity.LastIpAddress = hw.IpAddress ?? identity.LastIpAddress;
         identity.HostName = hw.HostName;
+        if (!string.IsNullOrWhiteSpace(hw.MachineGuid))
+            identity.MachineGuid = hw.MachineGuid;
     }
 }

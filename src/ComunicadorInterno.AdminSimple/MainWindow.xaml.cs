@@ -81,7 +81,8 @@ public partial class MainWindow : Window
             {
                 await _hub.ConnectAsync(url);
                 var known = await _hub.FindByMachineAsync(
-                    AppConstants.MachineIdForRole(_identity.MachineId, asAdmin: true));
+                    AppConstants.MachineIdForRole(_identity.MachineId, asAdmin: true),
+                    _identity.MachineGuid);
                 if (known is not null && known.IsAdmin)
                 {
                     _identity.FullName = known.FullName;

@@ -330,7 +330,7 @@ internal static class ClientCli
             return;
         }
 
-        var known = await hub.FindByMachineAsync(machineId, cts.Token);
+        var known = await hub.FindByMachineAsync(machineId, identity.MachineGuid, cts.Token);
         if (known is not null)
             await hub.ReportUpdateStateAsync(known.Id, "uninstalled", cts.Token);
         else

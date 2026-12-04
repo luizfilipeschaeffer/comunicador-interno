@@ -137,6 +137,8 @@ public static class DbSeed
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "Nickname" TEXT NULL""");
             if (!await HasColumnAsync(db, "People", "Extension"))
                 await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "Extension" TEXT NULL""");
+            if (!await HasColumnAsync(db, "People", "MachineGuid"))
+                await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "People" ADD COLUMN "MachineGuid" TEXT NULL""");
 
             // Backfill MAC a partir do MachineId quando ainda vazio
             await db.Database.ExecuteSqlRawAsync(

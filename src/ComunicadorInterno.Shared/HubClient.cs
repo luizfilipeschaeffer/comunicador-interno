@@ -8,6 +8,7 @@ public sealed class HubClient : IAsyncDisposable
     private HubConnection? _hub;
     private string? _appVersion;
     private string? _machineId;
+    private string? _machineGuid;
     private bool _available = true;
 
     /// <summary>Tag nas linhas de log (arquivo fica em {installDir}\logs\).</summary>
@@ -70,7 +71,7 @@ public sealed class HubClient : IAsyncDisposable
             {
                 try
                 {
-                    await JoinAsync(Me.Id, _appVersion, _available, _machineId);
+                    await JoinAsync(Me.Id, _appVersion, _available, _machineId, _machineGuid);
                 }
                 catch (Exception ex)
                 {
@@ -107,6 +108,8 @@ public sealed class HubClient : IAsyncDisposable
         _available = available;
         if (!string.IsNullOrWhiteSpace(request.MachineId))
             _machineId = request.MachineId;
+        if (!string.IsNullOrWhiteSpace(request.MachineGuid))
+            _machineGuid = request.MachineGuid;
         try
         {
             Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
@@ -124,7 +127,7 @@ public sealed class HubClient : IAsyncDisposable
         // RegisterPerson já deixa online + envia snapshot. Join só reforça versão (não pode falhar o login).
         try
         {
-            await JoinAsync(Me.Id, _appVersion, available, _machineId, ct);
+            await JoinAsync(Me.Id, _appVersion, available, _machineId, _machineGuid, ct);
         }
         catch (Exception ex)
         {
@@ -136,20 +139,29 @@ public sealed class HubClient : IAsyncDisposable
     }
 
     public Task JoinAsync(int personId, string? appVersion = null, CancellationToken ct = default) =>
-        JoinAsync(personId, appVersion, available: true, machineId: null, ct);
+        JoinAsync(personId, appVersion, available: true, machineId: null, machineGuid: null, ct);
 
     public Task JoinAsync(
         int personId,
         string? appVersion,
         bool available,
         CancellationToken ct = default) =>
-        JoinAsync(personId, appVersion, available, machineId: null, ct);
+        JoinAsync(personId, appVersion, available, machineId: null, machineGuid: null, ct);
+
+    public Task JoinAsync(
+        int personId,
+        string? appVersion,
+        bool available,
+        string? machineId,
+        CancellationToken ct = default) =>
+        JoinAsync(personId, appVersion, available, machineId, machineGuid: null, ct);
 
     public async Task JoinAsync(
         int personId,
         string? appVersion,
         bool available,
         string? machineId,
+        string? machineGuid,
         CancellationToken ct = default)
     {
         EnsureHub();
@@ -157,16 +169,26 @@ public sealed class HubClient : IAsyncDisposable
         _available = available;
         if (!string.IsNullOrWhiteSpace(machineId))
             _machineId = machineId;
+        if (!string.IsNullOrWhiteSpace(machineGuid))
+            _machineGuid = machineGuid;
         if (string.IsNullOrWhiteSpace(_machineId))
             throw new InvalidOperationException("MachineId é obrigatório no Join.");
 
-        // Sempre envia machineId. NÃO fazer fallback sem MAC: no servidor atual o Join
-        // com menos args ainda bate no mesmo método (machineId=null) e burla a validação
-        // — era isso que misturava dois PCs no mesmo person:{id} (ex. Guinther/Bernardinho).
+        // Sempre envia machineId (+ guid). NÃO fazer fallback sem MAC.
         try
         {
-            await _hub!.InvokeAsync(
-                "Join", personId, _appVersion, available, _machineId, cancellationToken: ct);
+            try
+            {
+                await _hub!.InvokeAsync(
+                    "Join", personId, _appVersion, available, _machineId, _machineGuid, cancellationToken: ct);
+            }
+            catch (Exception ex) when (!string.IsNullOrWhiteSpace(_machineGuid))
+            {
+                // servidor antigo sem machineGuid
+                AppFileLog.Warn(LogApp, $"join retry without guid: {ex.Message}");
+                await _hub!.InvokeAsync(
+                    "Join", personId, _appVersion, available, _machineId, cancellationToken: ct);
+            }
         }
         catch (Exception ex)
         {
@@ -207,16 +229,31 @@ public sealed class HubClient : IAsyncDisposable
         }
     }
 
-    public async Task<PersonDto?> FindByMachineAsync(string machineId, CancellationToken ct = default)
+    public Task<PersonDto?> FindByMachineAsync(string machineId, CancellationToken ct) =>
+        FindByMachineAsync(machineId, machineGuid: null, ct);
+
+    public async Task<PersonDto?> FindByMachineAsync(
+        string machineId, string? machineGuid = null, CancellationToken ct = default)
     {
         EnsureHub();
+        if (!string.IsNullOrWhiteSpace(machineGuid))
+            _machineGuid = machineGuid;
         try
         {
-            return await _hub!.InvokeAsync<PersonDto?>("FindByMachine", machineId, cancellationToken: ct);
+            return await _hub!.InvokeAsync<PersonDto?>(
+                "FindByMachine", machineId, _machineGuid, cancellationToken: ct);
         }
         catch
         {
-            return null; // servidor antigo sem o método
+            try
+            {
+                // servidor antigo: só machineId
+                return await _hub!.InvokeAsync<PersonDto?>("FindByMachine", machineId, cancellationToken: ct);
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 
