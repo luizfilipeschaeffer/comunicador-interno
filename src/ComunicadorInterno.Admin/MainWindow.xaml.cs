@@ -835,15 +835,11 @@ public partial class MainWindow : Window
 
         try
         {
-            if (_hub.IsConnected)
+            var newer = await ReleaseUpdate.TryGetNewerGitHubAsync(current);
+            if (newer is not null)
             {
-                var release = await _hub.GetReleaseAsync("admin");
-                var exe = Environment.ProcessPath;
-                if (ReleaseUpdate.LocalNeedsUpdate(release, exe, current))
-                {
-                    updateAvailable = true;
-                    tip = $"Atualizar para {release!.Version}";
-                }
+                updateAvailable = true;
+                tip = $"Atualizar para {newer.Version}";
             }
         }
         catch

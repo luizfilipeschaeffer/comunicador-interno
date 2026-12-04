@@ -3,17 +3,15 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Admin;
 
 /// <summary>
-/// Update silencioso: se o servidor tiver versão mais nova, dispara Install.exe (GitHub/HTTP).
+/// Update silencioso: compara com GitHub Releases; se inferior, baixa e instala.
 /// Sem UI / sem MessageBox.
 /// </summary>
 internal static class AdminSilentUpdater
 {
-    public static async Task TryUpdateAsync(HubClient hub)
+    public static async Task TryUpdateAsync(HubClient? hub = null)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(hub.ServerUrl))
-                return;
             await ReleaseUpdate.TryQuietUpdateIfNeededAsync(hub, "admin");
         }
         catch { /* silencioso */ }

@@ -3,7 +3,7 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// --check-update: gate GetRelease + Install HTTPS (sem UI).
+/// --check-update: compara com GitHub Releases + Install HTTPS (sem UI).
 /// </summary>
 internal static class ClientUpdateWorker
 {
@@ -14,29 +14,16 @@ internal static class ClientUpdateWorker
             if (force)
                 return SilentInstallUpdate.TryStart("client") ? 0 : 1;
 
+            HubClient? hub = null;
             var url = ResolveServerUrl();
-            if (string.IsNullOrWhiteSpace(url))
-                return SilentInstallUpdate.TryStart("client") ? 0 : 1;
-
-            var hub = new HubClient();
-            hub.UseHttpBaseUrl(url);
-            var started = ReleaseUpdate.TryQuietUpdateIfNeededAsync(hub, "client")
-                .GetAwaiter().GetResult();
-            if (started)
-                return 0;
-
-            try
+            if (!string.IsNullOrWhiteSpace(url))
             {
-                var release = hub.GetReleaseAsync("client").GetAwaiter().GetResult();
-                if (ReleaseUpdate.LocalNeedsUpdate(release))
-                    return SilentInstallUpdate.TryStart(
-                        "client",
-                        hintPackagePath: release?.PackagePath,
-                        serverUrl: url) ? 0 : 1;
+                hub = new HubClient();
+                hub.UseHttpBaseUrl(url);
             }
-            catch { /* ignore */ }
 
-            return 0;
+            _ = ReleaseUpdate.TryQuietUpdateIfNeededAsync(hub, "client").GetAwaiter().GetResult();
+            return 0; // já atualizado, update disparado, ou falha engolida no gate
         }
         catch
         {

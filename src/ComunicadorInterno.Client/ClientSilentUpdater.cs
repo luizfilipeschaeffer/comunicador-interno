@@ -36,17 +36,8 @@ internal sealed class ClientSilentUpdater
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(_hub.ServerUrl))
-                return;
-            var started = await ReleaseUpdate.TryQuietUpdateIfNeededAsync(_hub, "client");
-            if (started)
-                return;
-
-            var release = await _hub.GetReleaseAsync("client");
-            if (release is null || !ReleaseUpdate.LocalNeedsUpdate(release))
-                return;
-            TryLegacyLocalClientApply(new UpdateAvailableDto(
-                release.App, release.Version, release.PackagePath, release.PackageSha256));
+            // GitHub latest → se inferior, baixa Install.exe e quiet update
+            await ReleaseUpdate.TryQuietUpdateIfNeededAsync(_hub, "client");
         }
         catch { /* silencioso */ }
     }

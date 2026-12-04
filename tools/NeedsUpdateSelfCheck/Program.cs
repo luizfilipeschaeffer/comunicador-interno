@@ -76,4 +76,9 @@ finally
     try { File.Delete(tmp); } catch { /* ignore */ }
 }
 
+if (!GitHubRelease.LocalNeedsUpdate(new GitHubRelease.LatestInfo("9.9.9", "v9.9.9", SilentInstallUpdate.LatestReleaseDownloadUrl), "1.0.0"))
+    throw new Exception("GitHub LocalNeedsUpdate deve ser true quando latest é mais novo");
+if (GitHubRelease.LocalNeedsUpdate(new GitHubRelease.LatestInfo("1.0.0", "v1.0.0", SilentInstallUpdate.LatestReleaseDownloadUrl), "1.0.0"))
+    throw new Exception("GitHub LocalNeedsUpdate deve ser false quando versões iguais");
+
 Console.WriteLine("NeedsUpdateSelfCheck OK");
