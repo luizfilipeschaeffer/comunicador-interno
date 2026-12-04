@@ -283,18 +283,14 @@ internal static class InstallEngine
             ? AppSelfInstall.ResolveUserInstallDir(folder)
             : Path.GetFullPath(destDir.Trim());
 
-        // Fecha app e remove TODAS as pastas antigas (registry + default), mantendo só o destino novo
+        // Fecha app e remove TODAS as pastas antigas (registry + default + ARP),
+        // esvazia o destino e deixa só o exe novo.
         var processName = Path.GetFileNameWithoutExtension(exeName);
         KillByProcessName(processName);
         Thread.Sleep(400);
 
-        foreach (var old in CollectDesktopInstallDirs(folder))
-        {
-            if (!string.Equals(old, targetDir, StringComparison.OrdinalIgnoreCase))
-                DeleteTreeBestEffort(old);
-        }
+        PrepareCleanDesktopInstallDir(folder, targetDir);
 
-        Directory.CreateDirectory(targetDir);
         var dest = Path.Combine(targetDir, exeName);
         File.Copy(extracted, dest, overwrite: true);
         DesktopShortcut.Ensure(shortcutName, dest);
@@ -302,8 +298,24 @@ internal static class InstallEngine
         return dest;
     }
 
-    /// <summary>Locais conhecidos da instalação anterior (registry + pasta padrão).</summary>
-    private static IEnumerable<string> CollectDesktopInstallDirs(string folder)
+    /// <summary>
+    /// Apaga pastas antigas ≠ destino e esvazia o destino — deixa só a pasta pronta para o exe novo.
+    /// </summary>
+    internal static void PrepareCleanDesktopInstallDir(string folder, string targetDir)
+    {
+        targetDir = Path.GetFullPath(targetDir.Trim());
+        foreach (var old in CollectDesktopInstallDirs(folder))
+        {
+            if (!string.Equals(old, targetDir, StringComparison.OrdinalIgnoreCase))
+                DeleteTreeBestEffort(old);
+        }
+
+        DeleteTreeBestEffort(targetDir);
+        Directory.CreateDirectory(targetDir);
+    }
+
+    /// <summary>Locais conhecidos da instalação anterior (HKCU + default LocalAppData + ARP).</summary>
+    internal static IEnumerable<string> CollectDesktopInstallDirs(string folder)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Add(string? dir)
@@ -315,7 +327,49 @@ internal static class InstallEngine
 
         Add(AppSelfInstall.TryReadRegisteredInstallDir(folder));
         Add(AppSelfInstall.UserInstallDir(folder));
+        var component = ArpRegistration.TryComponentFromFolder(folder);
+        if (component is { } c)
+            Add(ArpRegistration.TryReadInstallLocation(c));
         return set;
+    }
+
+    /// <summary>ponytail: assert limpeza A→B; falha se pastas antigas/lixo no destino sobrarem.</summary>
+    public static void SelfCheckDesktopInstallCleanup()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ci-desk-clean-" + Guid.NewGuid().ToString("N"));
+        var dirA = Path.Combine(root, "A");
+        var dirB = Path.Combine(root, "B");
+        const string folder = "_DeskCleanCheck";
+        try
+        {
+            Directory.CreateDirectory(dirA);
+            File.WriteAllText(Path.Combine(dirA, "junk.dll"), "old");
+            File.WriteAllText(Path.Combine(dirA, "app.exe"), "old");
+            Directory.CreateDirectory(dirB);
+            File.WriteAllText(Path.Combine(dirB, "leftover.dll"), "trash");
+            File.WriteAllText(Path.Combine(dirB, "app.exe.old"), "trash");
+
+            AppSelfInstall.MarkUserInstalled(folder, Path.Combine(dirA, "app.exe"));
+            PrepareCleanDesktopInstallDir(folder, dirB);
+            File.WriteAllText(Path.Combine(dirB, "app.exe"), "new");
+
+            if (Directory.Exists(dirA))
+                throw new InvalidOperationException("SelfCheck: pasta antiga A deveria ter sido apagada.");
+            if (!Directory.Exists(dirB))
+                throw new InvalidOperationException("SelfCheck: destino B deveria existir.");
+            var files = Directory.GetFiles(dirB);
+            if (files.Length != 1
+                || !string.Equals(Path.GetFileName(files[0]), "app.exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    "SelfCheck: destino B deveria conter só app.exe; got: "
+                    + string.Join(", ", files.Select(Path.GetFileName)));
+        }
+        finally
+        {
+            AppSelfInstall.ClearUserInstalled(folder);
+            DeleteTreeBestEffort(root);
+            DeleteTreeBestEffort(AppSelfInstall.UserInstallDir(folder));
+        }
     }
 
     public static void LaunchExe(string exePath)
@@ -340,19 +394,27 @@ internal static class InstallEngine
     }
 
     public static void UninstallAdmin() =>
-        UninstallDesktopApp("Admin", "ComunicadorInterno.Admin", "Comunicador Interno — Admin");
+        UninstallDesktopApp("Admin", "ComunicadorInterno.Admin", "Comunicador Interno — Admin",
+            "ComunicadorInternoAdmin");
 
     public static void UninstallAdminSimple() =>
         UninstallDesktopApp("AdminSimple", "ComunicadorInterno.AdminSimple",
-            "Comunicador Interno — Admin Simples");
+            "Comunicador Interno — Admin Simples", "ComunicadorInternoAdminSimple");
 
-    private static void UninstallDesktopApp(string folder, string processName, string shortcutName)
+    private static void UninstallDesktopApp(
+        string folder, string processName, string shortcutName, string autostartTaskName)
     {
         KillByProcessName(processName);
         DesktopShortcut.Remove(shortcutName);
-        var resolved = AppSelfInstall.ResolveUserInstallDir(folder);
-        DeleteTreeBestEffort(resolved);
-        DeleteTreeBestEffort(AppSelfInstall.UserInstallDir(folder));
+        try
+        {
+            AutostartHelper.SetEnabled(autostartTaskName, processName + ".exe", enabled: false);
+        }
+        catch { /* best-effort */ }
+
+        foreach (var dir in CollectDesktopInstallDirs(folder))
+            DeleteTreeBestEffort(dir);
+
         DeleteTreeBestEffort(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "ComunicadorInterno", folder));

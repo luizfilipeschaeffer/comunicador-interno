@@ -10,6 +10,9 @@ public sealed class HubClient : IAsyncDisposable
     private string? _machineId;
     private bool _available = true;
 
+    /// <summary>Tag nas linhas de log (arquivo fica em {installDir}\logs\).</summary>
+    public string LogApp { get; set; } = "App";
+
     public PersonDto? Me { get; private set; }
     public string? ServerUrl { get; private set; }
     public bool IsConnected => _hub?.State == HubConnectionState.Connected;
@@ -62,17 +65,29 @@ public sealed class HubClient : IAsyncDisposable
         _hub.Reconnected += async _ =>
         {
             ConnectionStateChanged?.Invoke("conectado");
+            AppFileLog.Info(LogApp, $"hub reconnected me={Me?.Id} machine={_machineId}");
             if (Me is not null)
-                await JoinAsync(Me.Id, _appVersion, _available, _machineId);
+            {
+                try
+                {
+                    await JoinAsync(Me.Id, _appVersion, _available, _machineId);
+                }
+                catch (Exception ex)
+                {
+                    AppFileLog.Warn(LogApp, "hub re-join failed: " + ex.Message);
+                }
+            }
         };
         _hub.Closed += _ =>
         {
             ConnectionStateChanged?.Invoke("desconectado");
+            AppFileLog.Warn(LogApp, "hub closed");
             return Task.CompletedTask;
         };
 
         await _hub.StartAsync(ct);
         ConnectionStateChanged?.Invoke("conectado");
+        AppFileLog.Info(LogApp, $"hub connect ok url={ServerUrl}");
     }
 
     public Task<PersonDto> RegisterAsync(
@@ -92,15 +107,29 @@ public sealed class HubClient : IAsyncDisposable
         _available = available;
         if (!string.IsNullOrWhiteSpace(request.MachineId))
             _machineId = request.MachineId;
-        Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
+        try
+        {
+            Me = await _hub!.InvokeAsync<PersonDto>("RegisterPerson", request, cancellationToken: ct);
+        }
+        catch (Exception ex)
+        {
+            AppFileLog.Error(LogApp,
+                $"register fail name={request.FullName} machine={request.MachineId}: {ex.Message}");
+            throw;
+        }
+
+        AppFileLog.Info(LogApp,
+            $"register ok personId={Me.Id} name={Me.FullName} machine={Me.MachineId} available={available}");
+
         // RegisterPerson já deixa online + envia snapshot. Join só reforça versão (não pode falhar o login).
         try
         {
             await JoinAsync(Me.Id, _appVersion, available, _machineId, ct);
         }
-        catch
+        catch (Exception ex)
         {
             // servidor antigo / Join falhou — cadastro já concluiu
+            AppFileLog.Warn(LogApp, $"register join skip: {ex.Message}");
         }
 
         return Me;
@@ -128,40 +157,26 @@ public sealed class HubClient : IAsyncDisposable
         _available = available;
         if (!string.IsNullOrWhiteSpace(machineId))
             _machineId = machineId;
+        if (string.IsNullOrWhiteSpace(_machineId))
+            throw new InvalidOperationException("MachineId é obrigatório no Join.");
 
+        // Sempre envia machineId. NÃO fazer fallback sem MAC: no servidor atual o Join
+        // com menos args ainda bate no mesmo método (machineId=null) e burla a validação
+        // — era isso que misturava dois PCs no mesmo person:{id} (ex. Guinther/Bernardinho).
         try
         {
             await _hub!.InvokeAsync(
-                "Join", personId, _appVersion, available, _machineId ?? "", cancellationToken: ct);
+                "Join", personId, _appVersion, available, _machineId, cancellationToken: ct);
         }
-        catch (Exception first)
+        catch (Exception ex)
         {
-            try
-            {
-                // Servidor sem machineId: personId + appVersion + available
-                await _hub!.InvokeAsync("Join", personId, _appVersion, available, cancellationToken: ct);
-            }
-            catch
-            {
-                try
-                {
-                    // Servidor intermediário: personId + appVersion
-                    await _hub!.InvokeAsync("Join", personId, _appVersion, cancellationToken: ct);
-                }
-                catch
-                {
-                    try
-                    {
-                        // Servidor bem antigo: só personId
-                        await _hub!.InvokeAsync("Join", personId, cancellationToken: ct);
-                    }
-                    catch
-                    {
-                        throw first;
-                    }
-                }
-            }
+            AppFileLog.Error(LogApp,
+                $"join fail personId={personId} machine={_machineId} available={available}: {ex.Message}");
+            throw;
         }
+
+        AppFileLog.Info(LogApp,
+            $"join ok personId={personId} machine={_machineId} available={available}");
 
         if (Me is null || Me.Id != personId)
         {

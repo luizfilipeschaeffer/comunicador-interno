@@ -12,7 +12,7 @@ public partial class MainWindow : Window
     private const string AppName = "Client";
 
     private readonly LocalIdentity _identity;
-    private readonly HubClient _hub = new();
+    private readonly HubClient _hub = new() { LogApp = AppName };
     private readonly LanDiscoveryListener _discovery = new();
     private ClientSilentUpdater? _updater;
     private Forms.NotifyIcon? _tray;
@@ -25,6 +25,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _identity = LocalStore.Load(AppName);
+        AppFileLog.Info(AppName,
+            $"agent start version={AppVersion.Current} personId={_identity.PersonId} name={_identity.FullName} machine={_identity.MachineId}");
         // Preferência: dados de ProgramData (serviço) se Roaming ainda não tem PersonId
         try
         {
@@ -169,6 +171,8 @@ public partial class MainWindow : Window
                     LocalStore.Save(AppName, _identity);
                     MachineIdentityStore.MirrorFrom(_identity);
                     ClearSeedIdentity();
+                    AppFileLog.Info(AppName,
+                        $"agent online personId={me.Id} name={me.FullName} machine={me.MachineId} available={available} url={url}");
                     await ReportPresenceUpdateStateAsync(ct);
                     StartSessionWatch();
                     GoBackground();
@@ -180,11 +184,13 @@ public partial class MainWindow : Window
                 }
                 catch (Exception ex) when (IsRemovedByAdmin(ex))
                 {
+                    AppFileLog.Warn(AppName, "agent removed by admin: " + ex.Message);
                     Dispatcher.Invoke(HandleRemovedByAdmin);
                     return;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    AppFileLog.Warn(AppName, "agent connect loop: " + ex.Message);
                     try { await Task.Delay(3000, ct); }
                     catch (OperationCanceledException) { return; }
                 }
@@ -411,15 +417,22 @@ public partial class MainWindow : Window
     private void OnIncomingCall(CallEventDto call) =>
         Dispatcher.Invoke(() =>
         {
+            AppFileLog.Info(AppName,
+                $"agent incoming callId={call.CallId} toPersonId={call.ToPersonId} from={call.FromName} me={_identity.PersonId}");
             _ = _hub.AckCallAsync(call.CallId, seen: false);
             CallAlertPresenter.Show(call, response =>
             {
+                AppFileLog.Info(AppName, $"agent respond callId={call.CallId} response={response}");
                 _ = _hub.AckCallAsync(call.CallId, seen: true, response);
             });
         });
 
     private void OnCallDismissed(int callId) =>
-        Dispatcher.Invoke(() => CallAlertPresenter.Dismiss(callId));
+        Dispatcher.Invoke(() =>
+        {
+            AppFileLog.Info(AppName, $"agent call dismissed callId={callId}");
+            CallAlertPresenter.Dismiss(callId);
+        });
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {

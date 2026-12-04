@@ -1,4 +1,5 @@
 using System.Windows;
+using ComunicadorInterno.Shared;
 
 namespace ComunicadorInterno.Installer;
 
@@ -22,6 +23,27 @@ public partial class App : System.Windows.Application
         };
 
         var args = e.Args ?? [];
+        if (args.Any(a => string.Equals(a, "--self-check", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                InstallEngine.SelfCheckDesktopInstallCleanup();
+                AppSelfInstall.SelfCheck();
+                Shutdown(0);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    System.Console.Error.WriteLine(ex.Message);
+                }
+                catch { /* WinExe sem console */ }
+                MessageBox.Show(ex.Message, "Self-check falhou", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+            }
+            return;
+        }
+
         var uninstall = InstallEngine.IsUninstallMode(args);
         var quietUpdate = QuietUpdateRunner.IsQuietUpdate(args);
         var quietUninstall = QuietUninstallRunner.IsQuietUninstall(args);

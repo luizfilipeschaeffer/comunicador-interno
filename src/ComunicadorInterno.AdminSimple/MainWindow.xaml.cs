@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     private const string TaskName = "ComunicadorInternoAdminSimple";
 
     private readonly LocalIdentity _identity;
-    private readonly HubClient _hub = new();
+    private readonly HubClient _hub = new() { LogApp = AppName };
     private readonly LanDiscoveryListener _discovery = new();
     private readonly ObservableCollection<SectorGroupVm> _sectors = [];
     private readonly Dictionary<int, PersonCardVm> _people = new();
@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private readonly bool _startInBackground;
     private DispatcherTimer? _responseOverlayTimer;
     private int _responseOverlaySeconds;
+    private PersonCardVm? _responseOverlayCard;
 
     public MainWindow(bool startInBackground = false)
     {
@@ -62,10 +63,13 @@ public partial class MainWindow : Window
         ApplyAutostart(false);
         LocalStore.EnsureHardwareIdentity(_identity);
         LocalStore.Save(AppName, _identity);
+        AppFileLog.Info(AppName,
+            $"start version={AppVersion.Current} personId={_identity.PersonId} name={_identity.FullName} machine={_identity.MachineId}");
 
         var url = await ResolveServerUrlAsync();
         if (url is null)
         {
+            AppFileLog.Warn(AppName, "server not found");
             SetupStatus.Text = "Servidor não encontrado na LAN.";
             SetupPanel.Visibility = Visibility.Visible;
             return;
@@ -122,12 +126,15 @@ public partial class MainWindow : Window
             _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
             _identity.HostName = me.HostName ?? _identity.HostName;
             LocalStore.Save(AppName, _identity);
+            AppFileLog.Info(AppName,
+                $"online personId={me.Id} name={me.FullName} machine={me.MachineId} url={url}");
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
             if (_startInBackground)
                 StayInTray();
         }
         catch (Exception ex)
         {
+            AppFileLog.Error(AppName, "bootstrap fail: " + HubError.Describe(ex));
             SetupStatus.Text = "Falha ao conectar: " + HubError.Describe(ex);
             SetupPanel.Visibility = Visibility.Visible;
             Show();
@@ -247,13 +254,18 @@ public partial class MainWindow : Window
             if (status.Status != "seen")
                 return;
 
-            ShowResponseOverlay(card.ResponseHeader, card.ResponseBody);
+            ShowResponseOverlay(card);
         });
 
-    private void ShowResponseOverlay(string header, string body)
+    private void ShowResponseOverlay(PersonCardVm card)
     {
-        ResponseHeaderText.Text = header;
-        ResponseBodyText.Text = body;
+        // Nova resposta: limpa o azul do card anterior se ainda estiver ativo.
+        if (_responseOverlayCard is not null && !ReferenceEquals(_responseOverlayCard, card))
+            _responseOverlayCard.ClearAnswer();
+
+        _responseOverlayCard = card;
+        ResponseHeaderText.Text = card.ResponseHeader;
+        ResponseBodyText.Text = card.ResponseBody;
         _responseOverlaySeconds = 5;
         ResponseCountdownText.Text = _responseOverlaySeconds.ToString();
         ResponseOverlay.Visibility = Visibility.Visible;
@@ -281,6 +293,8 @@ public partial class MainWindow : Window
         _responseOverlayTimer?.Stop();
         _responseOverlayTimer = null;
         ResponseOverlay.Visibility = Visibility.Collapsed;
+        _responseOverlayCard?.ClearAnswer();
+        _responseOverlayCard = null;
     }
 
     private void ResponseOverlayClose_Click(object sender, RoutedEventArgs e) =>
@@ -654,7 +668,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     private string _responseBody = "";
     private bool _isFavorite;
     private string _presenceLabel = "";
-    private System.Windows.Threading.DispatcherTimer? _colorTimer;
 
     public PersonCardVm(PersonDto dto)
     {
@@ -777,7 +790,6 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public void MarkWaiting()
     {
-        _colorTimer?.Stop();
         _answered = false;
         _waiting = true;
         _responseHeader = "";
@@ -802,17 +814,10 @@ public sealed class PersonCardVm : INotifyPropertyChanged
         OnPropertyChanged(nameof(ResponseBody));
         OnPropertyChanged(nameof(ResponseVisible));
         NotifyChrome();
-
-        _colorTimer?.Stop();
-        _colorTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _colorTimer.Tick += (_, _) => { _colorTimer.Stop(); ClearAnswer(); };
-        _colorTimer.Start();
     }
 
-    private void ClearAnswer()
+    public void ClearAnswer()
     {
-        _colorTimer?.Stop();
-        _colorTimer = null;
         _answered = false;
         _waiting = false;
         _responseHeader = "";

@@ -1,7 +1,7 @@
 <Window x:Class="ComunicadorInterno.AdminSimple.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Comunicador Interno — Admin Simples"
+        Title="Comunicador Interno - Market Automações"
         Height="900" Width="1400"
         MinHeight="700" MinWidth="1100"
         Background="{StaticResource BgBrush}"

@@ -144,6 +144,21 @@ internal static class QuietUpdateRunner
         InstallEngine.KillByProcessName(processName);
         Thread.Sleep(400);
 
+        // Remove pastas órfãs de versões anteriores (mantém só o destino atual).
+        foreach (var old in InstallEngine.CollectDesktopInstallDirs(folder))
+        {
+            if (!string.Equals(old, destDir, StringComparison.OrdinalIgnoreCase))
+                InstallEngine.DeleteTreeBestEffort(old);
+        }
+
+        try
+        {
+            var staleOld = dest + ".old";
+            if (File.Exists(staleOld))
+                File.Delete(staleOld);
+        }
+        catch { /* em uso — próximo update */ }
+
         AppSelfInstall.MarkUserInstalled(folder, dest);
         DesktopShortcut.Ensure(shortcutName, dest);
         // Relança só na bandeja (--background) — update imperceptível, sem janela na frente.

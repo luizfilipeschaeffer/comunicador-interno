@@ -10,6 +10,7 @@ namespace ComunicadorInterno.Client;
 /// </summary>
 internal sealed class ServicePresenceLoop : IDisposable
 {
+    private const string LogApp = "Client";
     private readonly CancellationTokenSource _cts = new();
     private Thread? _thread;
 
@@ -33,6 +34,7 @@ internal sealed class ServicePresenceLoop : IDisposable
 
     private void Run()
     {
+        AppFileLog.Info(LogApp, "service presence loop start");
         while (!_cts.IsCancellationRequested)
         {
             try
@@ -41,10 +43,12 @@ internal sealed class ServicePresenceLoop : IDisposable
             }
             catch (OperationCanceledException) when (_cts.IsCancellationRequested)
             {
+                AppFileLog.Info(LogApp, "service presence loop stop");
                 return;
             }
             catch (Exception ex)
             {
+                AppFileLog.Warn(LogApp, "service presence: " + ex.Message);
                 try
                 {
                     EventLog.WriteEntry(ClientServiceConstants.ServiceName,
@@ -64,12 +68,14 @@ internal sealed class ServicePresenceLoop : IDisposable
         if (string.IsNullOrWhiteSpace(identity.FullName)
             || !AppConstants.IsAllowedClientSector(identity.SectorName))
         {
-            // Sem cadastro ainda — espera seed/agente registrar
+            AppFileLog.Info(LogApp,
+                "service waiting seed/register name=" + (identity.FullName ?? "(null)")
+                + " sector=" + (identity.SectorName ?? "(null)"));
             await Task.Delay(10_000, ct);
             return;
         }
 
-        await using var hub = new HubClient();
+        await using var hub = new HubClient { LogApp = LogApp };
         using var discovery = new LanDiscoveryListener();
 
         while (!ct.IsCancellationRequested)
@@ -81,6 +87,7 @@ internal sealed class ServicePresenceLoop : IDisposable
                 var url = await ServerLocator.ResolveAsync(discovery, identity, attempts: 15, ct);
                 if (url is null)
                 {
+                    AppFileLog.Warn(LogApp, "service server not found");
                     await Task.Delay(5000, ct);
                     continue;
                 }
@@ -94,12 +101,16 @@ internal sealed class ServicePresenceLoop : IDisposable
                 {
                     try
                     {
+                        AppFileLog.Info(LogApp,
+                            $"service join try personId={pid} machine={machineId} name={identity.FullName}");
                         await hub.JoinAsync(pid, AppVersion.Current, available: false, machineId, ct);
                         me = hub.Me;
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         // PersonId stale / MAC não bate — auto-rebind por máquina
+                        AppFileLog.Warn(LogApp,
+                            $"service join rejected personId={pid} machine={machineId}: {ex.Message} — clearing PersonId");
                         identity.PersonId = null;
                         MachineIdentityStore.Save(identity);
                         me = null;
@@ -111,6 +122,8 @@ internal sealed class ServicePresenceLoop : IDisposable
                     var known = await hub.FindByMachineAsync(machineId, ct);
                     if (known is not null && !known.IsAdmin)
                     {
+                        AppFileLog.Info(LogApp,
+                            $"service findByMachine ok personId={known.Id} name={known.FullName} machine={known.MachineId}");
                         identity.PersonId = known.Id;
                         identity.FullName = known.FullName;
                         identity.SectorName = known.SectorName;
@@ -121,7 +134,8 @@ internal sealed class ServicePresenceLoop : IDisposable
                     }
                     else
                     {
-                        // Primeiro boot após install: registra a pessoa (indisponível até o logon)
+                        AppFileLog.Info(LogApp,
+                            $"service register first-boot name={identity.FullName} machine={machineId}");
                         me = await hub.RegisterAsync(
                             RegisterRequestFactory.FromIdentity(
                                 identity,
@@ -142,10 +156,14 @@ internal sealed class ServicePresenceLoop : IDisposable
                     }
                 }
 
+                AppFileLog.Info(LogApp,
+                    $"service online personId={me?.Id} name={me?.FullName} machine={machineId} url={url}");
+
                 // Mantém conexão viva até cancelar / desconectar
                 while (!ct.IsCancellationRequested && hub.IsConnected)
                     await Task.Delay(2000, ct);
 
+                AppFileLog.Warn(LogApp, "service hub disconnected — retry");
                 if (ct.IsCancellationRequested)
                     return;
             }
@@ -153,8 +171,9 @@ internal sealed class ServicePresenceLoop : IDisposable
             {
                 return;
             }
-            catch
+            catch (Exception ex)
             {
+                AppFileLog.Warn(LogApp, "service loop error: " + ex.Message);
                 await Task.Delay(5000, ct);
             }
         }

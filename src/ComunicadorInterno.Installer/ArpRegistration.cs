@@ -139,6 +139,32 @@ internal static class ArpRegistration
         }
     }
 
+    /// <summary>Pasta de instalação gravada no ARP (Programas e Recursos), se houver.</summary>
+    public static string? TryReadInstallLocation(Component component)
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(UninstallKeyPath(component));
+            var path = key?.GetValue("InstallLocation")?.ToString();
+            if (string.IsNullOrWhiteSpace(path))
+                return null;
+            return Path.GetFullPath(path.Trim());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static Component? TryComponentFromFolder(string folder) => folder switch
+    {
+        "Admin" => Component.Admin,
+        "AdminSimple" => Component.AdminSimple,
+        "Client" => Component.Client,
+        _ => null
+    };
+
     /// <summary>Apaga Uninstall.exe depois que o processo sair (evita arquivo em uso).</summary>
     public static void ScheduleSelfRemoval()
     {

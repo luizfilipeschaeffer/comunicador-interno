@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.ServiceProcess;
 using System.Threading;
+using ComunicadorInterno.Shared;
 
 namespace ComunicadorInterno.Client;
 
@@ -39,8 +40,11 @@ internal sealed class ClientWindowsService : ServiceBase
     protected override void OnStart(string[] args)
     {
         _stopping = false;
+        AppFileLog.EnsureReady();
+        AppFileLog.Info("Client", $"service OnStart version={AppVersion.Current} exe={Environment.ProcessPath}");
         // Corrige ACL de instalações antigas (Users precisam executar o agente)
         ClientServiceConstants.EnsureInstallDirAcl();
+        AppFileLog.EnsureReady(); // logs\ com Users Modify (agente também grava)
         // Limpa .old deixado por update (serviço ainda segurava o handle)
         try
         {
@@ -97,6 +101,7 @@ internal sealed class ClientWindowsService : ServiceBase
     private void ShutdownAgentAndWatchdog()
     {
         _stopping = true;
+        AppFileLog.Info("Client", "service shutdown");
         try { _stopEvent?.Set(); } catch { /* ignore */ }
         try { _presence?.Dispose(); } catch { /* ignore */ }
         _presence = null;
@@ -171,6 +176,7 @@ internal sealed class ClientWindowsService : ServiceBase
                         }
                         else if (!string.IsNullOrWhiteSpace(error))
                         {
+                            AppFileLog.Warn("Client", "service launch agent: " + error);
                             try
                             {
                                 EventLog.WriteEntry(ServiceName,

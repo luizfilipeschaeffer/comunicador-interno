@@ -157,13 +157,19 @@ public class CallsHub(
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Pessoa não encontrada.");
 
-        string? rawMac = null;
-        if (!string.IsNullOrWhiteSpace(machineId))
+        // machineId obrigatório — Join sem MAC misturava PCs distintos no mesmo person:{id}
+        if (string.IsNullOrWhiteSpace(machineId))
         {
-            if (!PersonMachine.Matches(machineId, person.MachineId, person.MacAddress))
-                throw new HubException("MachineId não corresponde a esta pessoa.");
-            rawMac = AppConstants.RawMacFromMachineId(machineId);
+            AppFileLog.Warn("Server", $"join reject personId={personId}: MachineId vazio");
+            throw new HubException("MachineId é obrigatório no Join.");
         }
+        if (!PersonMachine.Matches(machineId, person.MachineId, person.MacAddress))
+        {
+            AppFileLog.Warn("Server",
+                $"join reject personId={personId} offered={machineId} stored={person.MachineId}/{person.MacAddress} name={person.FullName}");
+            throw new HubException("MachineId não corresponde a esta pessoa.");
+        }
+        var rawMac = AppConstants.RawMacFromMachineId(machineId);
 
         if (person.ClientUninstalled)
         {
@@ -172,8 +178,7 @@ public class CallsHub(
             await db.SaveChangesAsync();
         }
 
-        if (!string.IsNullOrWhiteSpace(rawMac))
-            await KickForeignMacAsync(personId, rawMac);
+        await KickForeignMacAsync(personId, rawMac);
 
         // Admin sempre "available" na UI; client: serviço manda false, agente manda estado da sessão
         var effectiveAvailable = person.Sector.IsAdmin || available;

@@ -28,5 +28,8 @@ public static class PersonMachine
             throw new InvalidOperationException("PersonMachine: MAC diferente não deve bater.");
         if (Matches("", "AABBCCDDEEFF", "AABBCCDDEEFF"))
             throw new InvalidOperationException("PersonMachine: offered vazio não deve bater.");
+        // Join sem MAC / MAC errado não pode entrar no mesmo person — dois PCs independentes
+        if (Matches(null, "AABBCCDDEEFF", "AABBCCDDEEFF"))
+            throw new InvalidOperationException("PersonMachine: null não deve bater.");
     }
 }

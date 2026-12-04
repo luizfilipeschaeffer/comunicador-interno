@@ -5,6 +5,7 @@ using ComunicadorInterno.Shared;
 using Microsoft.EntityFrameworkCore;
 
 PersonMachine.SelfCheck();
+AppFileLog.SelfCheck();
 CallBusyRules.SelfCheck();
 
 var builder = WebApplication.CreateBuilder(args);

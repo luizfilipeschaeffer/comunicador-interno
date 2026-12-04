@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private const string TaskName = "ComunicadorInternoAdmin";
 
     private readonly LocalIdentity _identity;
-    private readonly HubClient _hub = new();
+    private readonly HubClient _hub = new() { LogApp = AppName };
     private readonly LanDiscoveryListener _discovery = new();
     private readonly ObservableCollection<SectorGroupVm> _sectors = [];
     private readonly Dictionary<int, PersonCardVm> _people = new();
@@ -70,10 +70,13 @@ public partial class MainWindow : Window
         ApplyAutostart(_identity.StartWithWindows);
         LocalStore.EnsureHardwareIdentity(_identity);
         LocalStore.Save(AppName, _identity);
+        AppFileLog.Info(AppName,
+            $"start version={AppVersion.Current} personId={_identity.PersonId} name={_identity.FullName} machine={_identity.MachineId}");
 
         var url = await ResolveServerUrlAsync();
         if (url is null)
         {
+            AppFileLog.Warn(AppName, "server not found");
             SetupStatus.Text = "Servidor não encontrado na LAN.";
             SetupPanel.Visibility = Visibility.Visible;
             return;
@@ -132,6 +135,8 @@ public partial class MainWindow : Window
             _identity.LastIpAddress = me.LastIpAddress ?? _identity.LastIpAddress;
             _identity.HostName = me.HostName ?? _identity.HostName;
             LocalStore.Save(AppName, _identity);
+            AppFileLog.Info(AppName,
+                $"online personId={me.Id} name={me.FullName} machine={me.MachineId} url={url}");
             _ = RefreshVersionFooterAsync();
             _ = RefreshSideHistoryAsync();
             _ = AdminSilentUpdater.TryUpdateAsync(_hub);
@@ -140,6 +145,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            AppFileLog.Error(AppName, "bootstrap fail: " + HubError.Describe(ex));
             SetupStatus.Text = "Falha ao conectar: " + HubError.Describe(ex);
             SetupPanel.Visibility = Visibility.Visible;
             Show();
