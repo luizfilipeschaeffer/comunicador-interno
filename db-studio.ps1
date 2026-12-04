@@ -7,7 +7,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
 if (-not $env:DATABASE_URL) {
-    $env:DATABASE_URL = "postgresql://comunicador:comunicador@127.0.0.1:5432/comunicador"
+    $env:DATABASE_URL = "postgresql://comunicador:comunicador@127.0.0.1:5433/comunicador"
 }
 
 if (-not (Test-Path (Join-Path $root "node_modules\prisma"))) {

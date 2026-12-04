@@ -21,13 +21,14 @@ COMUNICADOR_ADVERTISE_URL=http://192.168.60.162:5050
 ASPNETCORE_URLS=http://0.0.0.0:5050
 COMUNICADOR_DISPLAY_NAME=Comunicador Interno
 COMUNICADOR_INSTANCE_ID=comunicador-1
-COMUNICADOR_DATABASE_URL=Host=127.0.0.1;Port=5432;Database=comunicador;Username=comunicador;Password=comunicador
+COMUNICADOR_DATABASE_URL=Host=127.0.0.1;Port=5433;Database=comunicador;Username=comunicador;Password=comunicador
 POSTGRES_USER=comunicador
 POSTGRES_PASSWORD=comunicador
 POSTGRES_DB=comunicador
+POSTGRES_PORT=5433
 ```
 
-Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stack bastam. Veja `.env.example` para a lista completa (inclui `DATABASE_URL` do Prisma).
+Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stack bastam. Veja `.env.example` para a lista completa (inclui `DATABASE_URL` do Prisma). Porta **5433** no host evita conflito com Postgres do sistema em 5432.
 
 2. Cole/use o `docker-compose.yml` e faça Deploy (sobe **Postgres** + Server).
 3. **Redeploy no Portainer:** o Server, sozinho, (1) espera o Postgres, (2) aplica `prisma/migrations`, (3) se existir `/data/comunicador.db` e a base PG estiver vazia, importa os dados, (4) roda o seed. Não precisa de `npm run db:deploy` nem import manual no host.
@@ -36,11 +37,11 @@ Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stac
 5. Portas típicas:
    - **TCP** (conforme `ASPNETCORE_URLS`, ex. 5050) — HTTP + SignalR
    - **UDP 5051** — discovery
-   - **TCP 5432** — Postgres
+   - **TCP 5433** — Postgres (publicado no host; dentro do container continua 5432)
 
-Firewall do Linux: liberar a porta TCP do Server, `5051/udp` e, se for editar o banco de outra máquina, `5432/tcp` (restrinja por LAN/VPN).
+Firewall do Linux: liberar a porta TCP do Server, `5051/udp` e, se for editar o banco de outra máquina, `5433/tcp` (restrinja por LAN/VPN).
 
-Variáveis mínimas na stack: `COMUNICADOR_ADVERTISE_URL`, `ASPNETCORE_URLS`, `COMUNICADOR_DATABASE_URL` (default já aponta para `127.0.0.1:5432` com host network). Credenciais Postgres alinhadas com `POSTGRES_*`.
+Variáveis mínimas na stack: `COMUNICADOR_ADVERTISE_URL`, `ASPNETCORE_URLS`, `COMUNICADOR_DATABASE_URL` (default `127.0.0.1:5433` com host network). Se a Environment da stack ainda tiver `Port=5432`, atualize para `5433`.
 
 ### Consultar / editar o banco (Prisma Studio)
 
@@ -83,7 +84,7 @@ Broadcast UDP da bridge do Desktop **não** chega na LAN. Use o compose de dev +
 .\db-studio.ps1      # opcional — editar dados (npm / Prisma Studio)
 ```
 
-No compose Windows-dev o Server usa `Host=postgres`; Prisma/Studio no host usam `127.0.0.1:5432`.
+No compose Windows-dev o Server usa `Host=postgres;Port=5432` (rede interna); Prisma/Studio no host usam `127.0.0.1:5433`.
 
 ## Apps Windows
 

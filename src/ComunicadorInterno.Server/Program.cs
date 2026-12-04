@@ -18,7 +18,7 @@ Directory.CreateDirectory(dataDir);
 
 var databaseUrl = Environment.GetEnvironmentVariable("COMUNICADOR_DATABASE_URL");
 if (string.IsNullOrWhiteSpace(databaseUrl))
-    databaseUrl = "Host=127.0.0.1;Port=5432;Database=comunicador;Username=comunicador;Password=comunicador";
+    databaseUrl = "Host=127.0.0.1;Port=5433;Database=comunicador;Username=comunicador;Password=comunicador";
 
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(databaseUrl));
 builder.Services.AddSingleton<PresenceTracker>();

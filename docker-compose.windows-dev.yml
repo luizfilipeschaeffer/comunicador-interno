@@ -6,7 +6,7 @@ services:
     container_name: comunicador-postgres
     restart: unless-stopped
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - comunicador-pg:/var/lib/postgresql/data
     environment:
