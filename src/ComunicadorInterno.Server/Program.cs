@@ -8,6 +8,7 @@ PersonMachine.SelfCheck();
 HardwareId.SelfCheck();
 AppFileLog.SelfCheck();
 CallBusyRules.SelfCheck();
+CallAbortRules.SelfCheck();
 
 var builder = WebApplication.CreateBuilder(args);
 

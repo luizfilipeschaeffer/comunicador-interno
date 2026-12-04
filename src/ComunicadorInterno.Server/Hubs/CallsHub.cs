@@ -754,8 +754,28 @@ public class CallsHub(
         await DismissCallAsync(call.Id);
     }
 
+    /// <summary>Admin cancela calls abertas dos destinatários (overlay some no Client).</summary>
+    public async Task AbortOpenCalls(int byAdminPersonId, int[] toPersonIds)
+    {
+        var from = await db.People.Include(p => p.Sector)
+            .FirstOrDefaultAsync(p => p.Id == byAdminPersonId && p.IsActive)
+            ?? throw new HubException("Remetente não encontrado.");
+
+        if (!from.Sector.IsAdmin)
+            throw new HubException("Apenas o grupo ADM pode abortar mensagens.");
+
+        if (toPersonIds is null || toPersonIds.Length == 0)
+            return;
+
+        foreach (var toPersonId in toPersonIds.Distinct())
+            await CloseOpenRootsAsync(toPersonId, "aborted");
+    }
+
     /// <summary>Fecha roots abertos do destinatário antes de uma nova call (uma ativa por pessoa).</summary>
-    private async Task SupersedeOpenRootsAsync(int toPersonId)
+    private Task SupersedeOpenRootsAsync(int toPersonId) =>
+        CloseOpenRootsAsync(toPersonId, "superseded");
+
+    private async Task CloseOpenRootsAsync(int toPersonId, string status)
     {
         var openRoots = await db.Calls
             .Where(c => c.ToPersonId == toPersonId && c.ParentCallId == null && c.SeenAt == null)
@@ -771,12 +791,12 @@ public class CallsHub(
 
             await db.SaveChangesAsync();
 
-            var superseded = new CallStatusDto(
-                root.Id, root.ToPersonId, "superseded",
+            var dto = new CallStatusDto(
+                root.Id, root.ToPersonId, status,
                 root.DeliveredAt, root.SeenAt, null,
                 root.SentAt, root.MessageTitle);
             await Clients.Group(GroupFor(root.FromPersonId))
-                .SendAsync(HubEvents.CallStatusChanged, superseded);
+                .SendAsync(HubEvents.CallStatusChanged, dto);
 
             await DismissCallAsync(root.Id);
         }

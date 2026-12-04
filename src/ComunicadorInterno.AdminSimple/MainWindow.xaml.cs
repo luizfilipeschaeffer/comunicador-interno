@@ -252,11 +252,68 @@ public partial class MainWindow : Window
                 return;
 
             card.ApplyStatus(status);
+            if (CallAbortRules.ClearsWaiting(status.Status) &&
+                ReferenceEquals(_responseOverlayCard, card))
+            {
+                HideResponseOverlay();
+                return;
+            }
+
             if (status.Status != "seen")
                 return;
 
             ShowResponseOverlay(card);
         });
+
+    private async void AbortPerson_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { Tag: PersonCardVm card })
+            return;
+        if (_identity.PersonId is null)
+            return;
+
+        await AbortPeopleAsync([card.Id]);
+    }
+
+    private async void AbortGroup_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { Tag: SectorGroupVm group })
+            return;
+        if (_identity.PersonId is null)
+            return;
+
+        var ids = group.People.Select(p => p.Id).ToArray();
+        if (ids.Length == 0)
+            return;
+
+        await AbortPeopleAsync(ids);
+    }
+
+    private async Task AbortPeopleAsync(IReadOnlyList<int> toPersonIds)
+    {
+        if (_identity.PersonId is null || toPersonIds.Count == 0)
+            return;
+
+        try
+        {
+            await _hub.AbortOpenCallsAsync(_identity.PersonId.Value, toPersonIds);
+            foreach (var id in toPersonIds)
+            {
+                if (!_people.TryGetValue(id, out var card))
+                    continue;
+                if (ReferenceEquals(_responseOverlayCard, card))
+                    HideResponseOverlay();
+                else
+                    card.ClearAnswer();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(ex.Message, "Falha ao abortar");
+        }
+    }
 
     private void ShowResponseOverlay(PersonCardVm card)
     {
@@ -717,6 +774,8 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     public string ResponseBody => _responseBody;
     public Visibility ResponseVisible =>
         _answered ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility AbortButtonVisibility =>
+        _waiting ? Visibility.Visible : Visibility.Collapsed;
 
     public System.Windows.Media.Brush CardBackground
     {
@@ -803,6 +862,12 @@ public sealed class PersonCardVm : INotifyPropertyChanged
 
     public void ApplyStatus(CallStatusDto status)
     {
+        if (CallAbortRules.ClearsWaiting(status.Status))
+        {
+            ClearAnswer();
+            return;
+        }
+
         if (status.Status != "seen") return;
 
         _waiting = false;
@@ -833,6 +898,7 @@ public sealed class PersonCardVm : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(CardBackground));
         OnPropertyChanged(nameof(PrimaryTextBrush));
+        OnPropertyChanged(nameof(AbortButtonVisibility));
     }
 
     public void Update(PersonDto dto)

@@ -52,8 +52,20 @@
                                       Margin="0,0,0,14"
                                       ExpandDirection="Down">
                                 <Expander.Header>
-                                    <TextBlock Text="{Binding DisplayName}" FontSize="18" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextBrush}" Margin="4,2"/>
+                                    <DockPanel LastChildFill="True" Margin="4,2">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="Abortar todas"
+                                                FontSize="12" Padding="10,4" Margin="12,0,0,0"
+                                                VerticalAlignment="Center" Cursor="Hand"
+                                                Click="AbortGroup_Click"
+                                                Tag="{Binding}"
+                                                Background="#FEE2E2" Foreground="#991B1B"
+                                                BorderBrush="#FECACA" BorderThickness="1"
+                                                ToolTip="Abortar mensagens abertas deste grupo"/>
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="18" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextBrush}"
+                                                   VerticalAlignment="Center"/>
+                                    </DockPanel>
                                 </Expander.Header>
                                 <ItemsControl ItemsSource="{Binding People}" Margin="8,10,0,0">
                                     <ItemsControl.ItemsPanel>
@@ -71,6 +83,17 @@
                                                     MouseLeftButtonUp="PersonCard_Click"
                                                     Tag="{Binding}">
                                                 <DockPanel>
+                                                    <Button DockPanel.Dock="Right"
+                                                            Content="✕"
+                                                            Width="28" Height="28" FontSize="13" Padding="0"
+                                                            Margin="8,0,0,0" VerticalAlignment="Center"
+                                                            Cursor="Hand"
+                                                            Click="AbortPerson_Click"
+                                                            Tag="{Binding}"
+                                                            Background="#FEE2E2" Foreground="#991B1B"
+                                                            BorderBrush="#FECACA" BorderThickness="1"
+                                                            ToolTip="Abortar mensagem"
+                                                            Visibility="{Binding AbortButtonVisibility}"/>
                                                     <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,10,0"
                                                              DockPanel.Dock="Left">
                                                         <Ellipse.Style>

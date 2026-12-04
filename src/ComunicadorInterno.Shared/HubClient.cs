@@ -317,6 +317,12 @@ public sealed class HubClient : IAsyncDisposable
         return _hub!.InvokeAsync("AckCall", new AckCallRequest(callId, seen, response), cancellationToken: ct);
     }
 
+    public Task AbortOpenCallsAsync(int byAdminPersonId, IReadOnlyList<int> toPersonIds, CancellationToken ct = default)
+    {
+        EnsureHub();
+        return _hub!.InvokeAsync("AbortOpenCalls", byAdminPersonId, toPersonIds.ToArray(), cancellationToken: ct);
+    }
+
     public async Task<IReadOnlyList<MessageTemplateDto>> GetTemplatesAsync(CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(ServerUrl))
