@@ -17,7 +17,10 @@ internal static class QuietUpdateRunner
     {
         try
         {
+            AppFileLog.EnsureReady();
             var apps = ParseApps(args);
+            AppFileLog.Info("Installer",
+                $"quiet update start apps={string.Join(',', apps)} ver={AppVersion.Current}");
             var did = false;
 
             if (!DotNetRuntime.IsInstalled())
@@ -26,7 +29,10 @@ internal static class QuietUpdateRunner
                 {
                     DotNetRuntime.InstallAsync(progress: null).GetAwaiter().GetResult();
                 }
-                catch { /* segue — apps FDD podem falhar depois */ }
+                catch (Exception ex)
+                {
+                    AppFileLog.Warn("Installer", "dotnet runtime install: " + ex.Message);
+                }
             }
 
             if (Wants(apps, "client") && InstallEngine.IsClientInstalled())
@@ -65,10 +71,12 @@ internal static class QuietUpdateRunner
                 try { ArpRegistration.Sync(); } catch { /* ignore */ }
             }
 
+            AppFileLog.Info("Installer", $"quiet update done did={did}");
             return 0;
         }
-        catch
+        catch (Exception ex)
         {
+            AppFileLog.Error("Installer", "quiet update fail: " + ex);
             return 1;
         }
     }
@@ -81,6 +89,7 @@ internal static class QuietUpdateRunner
             return false;
 
         Directory.CreateDirectory(InstallEngine.InstallDir);
+        AppFileLog.Info("Installer", $"update client → {dest}");
         // Rename+copy funciona com .exe em uso; File.Copy overwrite falha com serviço/agente vivos.
         ReplaceExe(extracted, dest);
 
@@ -140,6 +149,7 @@ internal static class QuietUpdateRunner
         var processName = Path.GetFileNameWithoutExtension(exeName);
 
         Directory.CreateDirectory(destDir);
+        AppFileLog.Info("Installer", $"update {folder} → {dest}");
         ReplaceExe(extracted, dest);
         InstallEngine.KillByProcessName(processName);
         Thread.Sleep(400);

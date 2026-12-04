@@ -80,7 +80,8 @@ internal static class InstallEngine
     public static string EnsureExtracted(string logicalName, string fileName)
     {
         Directory.CreateDirectory(PayloadWorkDir);
-        var dest = Path.Combine(PayloadWorkDir, fileName);
+        // Nome por PID: evita lock com Install.exe GUI aberto no mesmo payload\.
+        var dest = Path.Combine(PayloadWorkDir, $"{Environment.ProcessId}_{fileName}");
 
         var asm = Assembly.GetExecutingAssembly();
         using var stream = asm.GetManifestResourceStream(logicalName);

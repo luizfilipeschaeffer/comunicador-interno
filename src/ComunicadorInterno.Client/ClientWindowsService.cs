@@ -32,7 +32,8 @@ internal sealed class ClientWindowsService : ServiceBase
         // Sem token armado pela CLI (--key/--token) → ignora (sc control 200 não para)
         if (!ClientServiceConstants.ConsumeCliStopAuth())
             return;
-        RequestAdditionalTime(30_000);
+        // Não chamar RequestAdditionalTime aqui — só é válido em OnStart/OnStop/OnPause/OnContinue
+        // (crash histórico: InvalidOperationException → APPCRASH do serviço no update).
         ShutdownAgentAndWatchdog();
         Stop();
     }

@@ -263,7 +263,10 @@ public static class SilentInstallUpdate
 
         var exe = ResolveFreshInstallExe(hintPackagePath);
         if (exe is null)
+        {
+            AppFileLog.Warn("Update", "TryStart: Install.exe não encontrado");
             return false;
+        }
 
         var filter = string.IsNullOrWhiteSpace(app) ? "all" : app.Trim().ToLowerInvariant();
         var fromLocalCache = string.Equals(
@@ -276,19 +279,27 @@ public static class SilentInstallUpdate
 
         try
         {
-            Process.Start(new ProcessStartInfo
+            // UseShellExecute=true: Install.exe é requireAdministrator — false engole UAC e falha.
+            var started = Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
                 Arguments = args,
-                CreateNoWindow = true,
-                UseShellExecute = false,
+                UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = Path.GetDirectoryName(exe) ?? ""
             });
+            if (started is null)
+            {
+                AppFileLog.Warn("Update", $"TryStart: Process.Start null exe={exe} args={args}");
+                return false;
+            }
+
+            AppFileLog.Info("Update", $"TryStart ok app={filter} exe={exe} pid={started.Id}");
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            AppFileLog.Error("Update", $"TryStart fail app={filter} exe={exe}: {ex.Message}");
             return false;
         }
     }
