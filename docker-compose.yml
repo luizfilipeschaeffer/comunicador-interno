@@ -20,5 +20,18 @@ services:
       COMUNICADOR_DISABLE_BEACON: ${COMUNICADOR_DISABLE_BEACON:-0}
       ASPNETCORE_URLS: ${ASPNETCORE_URLS:-http://0.0.0.0:5050}
 
+  # Browser UI para consultar o SQLite. Sem auth — restrinja por firewall/LAN.
+  # Porta host separada (o Server usa host network na 5050).
+  sqlite-web:
+    image: coleifer/sqlite-web:latest
+    container_name: comunicador-sqlite-web
+    restart: unless-stopped
+    ports:
+      - "${SQLITE_WEB_PORT:-5052}:8080"
+    volumes:
+      - comunicador-data:/data:ro
+    environment:
+      SQLITE_DATABASE: comunicador.db
+
 volumes:
   comunicador-data:

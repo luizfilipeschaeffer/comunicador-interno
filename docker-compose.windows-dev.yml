@@ -16,3 +16,15 @@ services:
       COMUNICADOR_DATA_DIR: /data
       COMUNICADOR_DISABLE_BEACON: "1"
       ASPNETCORE_URLS: http://0.0.0.0:8080
+
+  # Browser UI para consultar/editar o SQLite (sem auth — só LAN/dev).
+  sqlite-web:
+    image: coleifer/sqlite-web:latest
+    container_name: comunicador-sqlite-web
+    restart: unless-stopped
+    ports:
+      - "${SQLITE_WEB_PORT:-5052}:8080"
+    volumes:
+      - ./data:/data:ro
+    environment:
+      SQLITE_DATABASE: comunicador.db

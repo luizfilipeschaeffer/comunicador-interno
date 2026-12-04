@@ -31,8 +31,18 @@ Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stac
 4. Portas típicas:
    - **TCP** (conforme `ASPNETCORE_URLS`, ex. 5050) — HTTP + SignalR
    - **UDP 5051** — discovery
+   - **TCP 5052** — `sqlite-web` (consultar o `comunicador.db` no browser)
 
-Firewall do Linux: liberar a porta TCP e `5051/udp`.
+Firewall do Linux: liberar a porta TCP do Server, `5051/udp` e, se for usar a UI do banco, `5052/tcp`.
+
+### Consultar o banco no browser (`sqlite-web`)
+
+A stack sobe um sidecar **coleifer/sqlite-web** no mesmo volume `/data` (somente leitura):
+
+- Local (Docker Desktop): http://127.0.0.1:5052  
+- Produção (LAN): `http://IP_DO_SERVIDOR:5052`
+
+Sem autenticação — use só na LAN/VPN, ou feche a porta 5052 no firewall quando não precisar. Porta: `SQLITE_WEB_PORT` (default `5052`).
 
 Localmente (fora do Portainer), um arquivo `.env` na pasta do compose continua funcionando (o Compose lê sozinho para `${VAR}`).
 
