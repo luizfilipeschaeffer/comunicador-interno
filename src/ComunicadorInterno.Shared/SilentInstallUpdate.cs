@@ -261,14 +261,29 @@ public static class SilentInstallUpdate
         var packageUrl = IsHttpUrl(hintPackagePath) ? hintPackagePath : null;
         TryRefreshLocal(serverUrl, packageUrl);
 
-        var exe = ResolveFreshInstallExe(hintPackagePath);
-        if (exe is null)
+        var filter = QuietUpdateTask.NormalizeApp(
+            string.IsNullOrWhiteSpace(app) ? "client" : app);
+
+        // Preferir tarefa SYSTEM (UAC só na 1ª instalação) — nunca prompt de user session.
+        QuietUpdateTask.Ensure(filter);
+        if (QuietUpdateTask.TryRun(filter))
+            return true;
+
+        // Reparo: só se já elevated e Install local existe (sem novo UAC).
+        if (!QuietUpdateTask.IsProcessElevated())
         {
-            AppFileLog.Warn("Update", "TryStart: Install.exe não encontrado");
+            AppFileLog.Warn("Update",
+                $"TryStart: tarefa SYSTEM indisponível app={filter} (sem UAC fallback)");
             return false;
         }
 
-        var filter = string.IsNullOrWhiteSpace(app) ? "all" : app.Trim().ToLowerInvariant();
+        var exe = ResolveFreshInstallExe(hintPackagePath);
+        if (exe is null || !File.Exists(exe))
+        {
+            AppFileLog.Warn("Update", "TryStart: Install.exe não encontrado (elevated repair)");
+            return false;
+        }
+
         var fromLocalCache = string.Equals(
             Path.GetFullPath(exe),
             Path.GetFullPath(LocalInstallExePath),
@@ -279,27 +294,27 @@ public static class SilentInstallUpdate
 
         try
         {
-            // UseShellExecute=true: Install.exe é requireAdministrator — false engole UAC e falha.
             var started = Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
                 Arguments = args,
-                UseShellExecute = true,
+                CreateNoWindow = true,
+                UseShellExecute = false,
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = Path.GetDirectoryName(exe) ?? ""
             });
             if (started is null)
             {
-                AppFileLog.Warn("Update", $"TryStart: Process.Start null exe={exe} args={args}");
+                AppFileLog.Warn("Update", $"TryStart repair Process.Start null exe={exe}");
                 return false;
             }
 
-            AppFileLog.Info("Update", $"TryStart ok app={filter} exe={exe} pid={started.Id}");
+            AppFileLog.Info("Update", $"TryStart repair ok app={filter} pid={started.Id}");
             return true;
         }
         catch (Exception ex)
         {
-            AppFileLog.Error("Update", $"TryStart fail app={filter} exe={exe}: {ex.Message}");
+            AppFileLog.Error("Update", $"TryStart repair fail app={filter}: {ex.Message}");
             return false;
         }
     }

@@ -684,6 +684,16 @@ public partial class MainWindow : Window
                     _installOk = false;
                     AppendStatus("ERRO ao registrar em Programas e Recursos: " + ex.Message);
                 }
+
+                try
+                {
+                    QuietUpdateTask.EnsureAll();
+                    AppendStatus("Update automático registrado (sem UAC nas próximas vezes).");
+                }
+                catch (Exception ex)
+                {
+                    AppendStatus("AVISO: não registrou tarefa de update: " + ex.Message);
+                }
             }
         }
         catch (Exception ex)
@@ -730,6 +740,16 @@ public partial class MainWindow : Window
             {
                 _installOk = false;
                 AppendStatus("ERRO ao registrar em Programas e Recursos: " + ex.Message);
+            }
+
+            try
+            {
+                QuietUpdateTask.EnsureAll();
+                AppendStatus("Update automático registrado (sem UAC nas próximas vezes).");
+            }
+            catch (Exception ex)
+            {
+                AppendStatus("AVISO: não registrou tarefa de update: " + ex.Message);
             }
         }
         catch (Exception ex)

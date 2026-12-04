@@ -290,51 +290,13 @@ internal static class ClientCli
         if (!(Quiet && Force))
             RequireServiceControlKey(key);
 
-        // Avisa o servidor antes de apagar identidade/pastas — Admin mostra "Desinstalado"
-        TryNotifyServerUninstalled();
+        // Soft-delete no servidor antes de apagar identidade/pastas
+        UninstallServerNotify.TryNotify("Client", asAdmin: false);
 
         WipeInstallation(scheduleDeferred: true);
         Ok("Agente cliente removido com sucesso",
             "Processos encerrados; pastas, PATH, atalhos e serviço legado removidos.");
         return 0;
-    }
-
-    private static void TryNotifyServerUninstalled()
-    {
-        try
-        {
-            NotifyServerUninstalledAsync().GetAwaiter().GetResult();
-        }
-        catch
-        {
-            // Sem rede / servidor offline: desinstalação local segue; Admin fica Offline até o próximo ciclo
-        }
-    }
-
-    private static async Task NotifyServerUninstalledAsync()
-    {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        var identity = LocalStore.Load("Client");
-        using var discovery = new LanDiscoveryListener();
-        var url = await ServerLocator.ResolveAsync(discovery, identity, attempts: 8, cts.Token);
-        if (string.IsNullOrWhiteSpace(url))
-            return;
-
-        await using var hub = new HubClient();
-        await hub.ConnectAsync(url, cts.Token);
-
-        var machineId = AppConstants.MachineIdForRole(identity.MachineId, asAdmin: false);
-        if (identity.PersonId is int id)
-        {
-            await hub.ReportUpdateStateAsync(id, "uninstalled", cts.Token);
-            return;
-        }
-
-        var known = await hub.FindByMachineAsync(machineId, identity.MachineGuid, cts.Token);
-        if (known is not null)
-            await hub.ReportUpdateStateAsync(known.Id, "uninstalled", cts.Token);
-        else
-            await hub.ReportClientUninstalledAsync(machineId, cts.Token);
     }
 
     /// <summary>Remove serviço, tarefas, processos, pastas, PATH e registry.</summary>

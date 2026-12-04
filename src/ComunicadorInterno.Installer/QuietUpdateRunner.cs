@@ -71,6 +71,9 @@ internal static class QuietUpdateRunner
                 try { ArpRegistration.Sync(); } catch { /* ignore */ }
             }
 
+            // UAC já concedido (SYSTEM / Install elevated) — registra tasks para updates futuros sem prompt.
+            try { QuietUpdateTask.EnsureAll(); } catch { /* best-effort */ }
+
             AppFileLog.Info("Installer", $"quiet update done did={did}");
             return 0;
         }

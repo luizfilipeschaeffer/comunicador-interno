@@ -29,6 +29,7 @@ public partial class App : System.Windows.Application
             {
                 InstallEngine.SelfCheckDesktopInstallCleanup();
                 AppSelfInstall.SelfCheck();
+                QuietUpdateTask.SelfCheck();
                 Shutdown(0);
             }
             catch (Exception ex)

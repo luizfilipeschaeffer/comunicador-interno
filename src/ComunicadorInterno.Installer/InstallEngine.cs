@@ -393,15 +393,18 @@ internal static class InstallEngine
 
     public static void UninstallAdmin() =>
         UninstallDesktopApp("Admin", "ComunicadorInterno.Admin", "Comunicador Interno — Admin",
-            "ComunicadorInternoAdmin");
+            "ComunicadorInternoAdmin", asAdmin: true);
 
     public static void UninstallAdminSimple() =>
         UninstallDesktopApp("AdminSimple", "ComunicadorInterno.AdminSimple",
-            "Comunicador Interno — Admin Simples", "ComunicadorInternoAdminSimple");
+            "Comunicador Interno — Admin Simples", "ComunicadorInternoAdminSimple", asAdmin: true);
 
     private static void UninstallDesktopApp(
-        string folder, string processName, string shortcutName, string autostartTaskName)
+        string folder, string processName, string shortcutName, string autostartTaskName, bool asAdmin)
     {
+        // Soft-delete no servidor antes de apagar identity.json
+        UninstallServerNotify.TryNotify(folder, asAdmin);
+
         KillByProcessName(processName);
         DesktopShortcut.Remove(shortcutName);
         try

@@ -10,6 +10,14 @@ internal static class Program
     {
         try
         {
+            if (args.Any(a => string.Equals(a, "--self-check", StringComparison.OrdinalIgnoreCase)))
+            {
+                QuietUpdateTask.SelfCheck();
+                InstallEngine.SelfCheckDesktopInstallCleanup();
+                AppSelfInstall.SelfCheck();
+                return;
+            }
+
             // Quiet CLI sem WPF: tarefa SYSTEM (Session 0) trava Application WPF.
             if (QuietUpdateRunner.IsQuietUpdate(args))
             {

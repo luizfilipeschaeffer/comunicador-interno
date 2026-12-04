@@ -6,7 +6,8 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Tarefa SYSTEM periódica: Client.exe --check-update (gate GetRelease + Install HTTPS).
+/// Tarefa SYSTEM periódica: Install.exe --quiet --update --app client --local (sem UAC).
+/// Preferir QuietUpdateTask; este Ensure mantém alias legado ComunicadorInternoClientUpdate.
 /// </summary>
 internal static class ClientUpdateCheckTask
 {
@@ -17,28 +18,58 @@ internal static class ClientUpdateCheckTask
         if (!OperatingSystem.IsWindows())
             return;
 
-        var cmd = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
-            ? exePath
-            : ClientServiceConstants.InstalledExePath;
-        if (!File.Exists(cmd))
-            cmd = SilentInstallUpdate.LocalInstallExePath;
+        // Canônico: QuietUpdateTask (Install.exe SYSTEM) — UAC só na 1ª instalação.
+        QuietUpdateTask.Ensure("client");
 
-        // Sempre --local quando for Install: usa cache ProgramData após download HTTPS
-        var args = File.Exists(cmd) && cmd.EndsWith("Install.exe", StringComparison.OrdinalIgnoreCase)
-            ? "--quiet --update --app client --local"
-            : "--check-update";
+        var install = SilentInstallUpdate.LocalInstallExePath;
+        if (!File.Exists(install))
+        {
+            // Fallback legado: Client.exe --check-update se Install ainda não cacheado
+            var cmd = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
+                ? exePath
+                : ClientServiceConstants.InstalledExePath;
+            if (!File.Exists(cmd))
+                return;
+            EnsureLegacyCheckUpdateTask(cmd);
+            return;
+        }
 
+        EnsureLegacyQuietInstallTask(install);
+    }
+
+    /// <summary>Mantém TN legado apontando para Install quiet (compat schtasks /Run antigos).</summary>
+    private static void EnsureLegacyQuietInstallTask(string installExe)
+    {
         var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-upd-{Guid.NewGuid():N}.xml");
         try
         {
-            var exeEsc = System.Security.SecurityElement.Escape(cmd);
-            var argsEsc = System.Security.SecurityElement.Escape(args);
+            var xml = QuietUpdateTask.BuildTaskXml("client", installExe)
+                .Replace(
+                    "Comunicador Interno — quiet update (client) sem UAC",
+                    "Comunicador Interno — update silencioso (Install HTTPS / sem UAC)");
+            File.WriteAllText(xmlPath, xml, Encoding.Unicode);
+            RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
+            QuietUpdateTask.AllowAuthenticatedUsersToRun(TaskName);
+        }
+        catch { /* best-effort */ }
+        finally
+        {
+            try { File.Delete(xmlPath); } catch { /* ignore */ }
+        }
+    }
+
+    private static void EnsureLegacyCheckUpdateTask(string clientExe)
+    {
+        var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-upd-{Guid.NewGuid():N}.xml");
+        try
+        {
+            var exeEsc = System.Security.SecurityElement.Escape(clientExe);
             var xml =
                 $"""
                 <?xml version="1.0" encoding="UTF-16"?>
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
                   <RegistrationInfo>
-                    <Description>Comunicador Interno — update silencioso (check-update / Install HTTPS)</Description>
+                    <Description>Comunicador Interno — update silencioso (check-update)</Description>
                   </RegistrationInfo>
                   <Triggers>
                     <TimeTrigger>
@@ -53,13 +84,6 @@ internal static class ClientUpdateCheckTask
                       <Enabled>true</Enabled>
                       <Delay>PT2M</Delay>
                     </BootTrigger>
-                    <CalendarTrigger>
-                      <StartBoundary>2020-01-01T12:30:00</StartBoundary>
-                      <Enabled>true</Enabled>
-                      <ScheduleByDay>
-                        <DaysInterval>1</DaysInterval>
-                      </ScheduleByDay>
-                    </CalendarTrigger>
                   </Triggers>
                   <Principals>
                     <Principal id="Author">
@@ -74,7 +98,6 @@ internal static class ClientUpdateCheckTask
                     <AllowHardTerminate>false</AllowHardTerminate>
                     <StartWhenAvailable>true</StartWhenAvailable>
                     <Hidden>true</Hidden>
-                    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
                     <AllowStartOnDemand>true</AllowStartOnDemand>
                     <Enabled>true</Enabled>
                     <ExecutionTimeLimit>PT15M</ExecutionTimeLimit>
@@ -82,13 +105,14 @@ internal static class ClientUpdateCheckTask
                   <Actions Context="Author">
                     <Exec>
                       <Command>{exeEsc}</Command>
-                      <Arguments>{argsEsc}</Arguments>
+                      <Arguments>--check-update</Arguments>
                     </Exec>
                   </Actions>
                 </Task>
                 """;
             File.WriteAllText(xmlPath, xml, Encoding.Unicode);
             RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
+            QuietUpdateTask.AllowAuthenticatedUsersToRun(TaskName);
         }
         catch { /* best-effort */ }
         finally
@@ -99,17 +123,18 @@ internal static class ClientUpdateCheckTask
 
     public static void RunNow(bool force = false)
     {
-        // Preferir tarefa SYSTEM (escreve ProgramData / aplica quiet com Install local fresco).
-        // Fallback: TryStart no processo atual (GitHub HTTPS + cache ProgramData).
+        // Só schtasks — sem TryStart/UAC no user.
         SilentInstallUpdate.TryRefreshLocal();
+        if (QuietUpdateTask.TryRun("client"))
+            return;
         RunSchtasks($"/Run /TN \"{TaskName}\"");
-        if (force)
-            SilentInstallUpdate.TryStart("client");
+        _ = force; // force só garante refresh acima; elevação vem da tarefa SYSTEM
     }
 
     public static void Delete()
     {
         RunSchtasks($"/Delete /TN \"{TaskName}\" /F");
+        QuietUpdateTask.Delete("client");
     }
 
     private static void RunSchtasks(string args)

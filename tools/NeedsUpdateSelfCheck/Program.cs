@@ -81,4 +81,6 @@ if (!GitHubRelease.LocalNeedsUpdate(new GitHubRelease.LatestInfo("9.9.9", "v9.9.
 if (GitHubRelease.LocalNeedsUpdate(new GitHubRelease.LatestInfo("1.0.0", "v1.0.0", SilentInstallUpdate.LatestReleaseDownloadUrl), "1.0.0"))
     throw new Exception("GitHub LocalNeedsUpdate deve ser false quando versões iguais");
 
+QuietUpdateTask.SelfCheck();
+
 Console.WriteLine("NeedsUpdateSelfCheck OK");

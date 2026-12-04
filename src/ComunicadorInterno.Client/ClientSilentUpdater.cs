@@ -31,9 +31,8 @@ internal sealed class ClientSilentUpdater
             return;
         }
 
+        // Um caminho: refresh + schtasks SYSTEM (sem UAC). Sem segundo TryStart.
         var quiet = SilentInstallUpdate.TryStart("client", update.PackagePath, _hub.ServerUrl);
-        // Tarefa SYSTEM como reforço (sem segundo TryStart no user — evita race)
-        ClientUpdateCheckTask.RunNow(force: false);
 
         if (!quiet)
         {

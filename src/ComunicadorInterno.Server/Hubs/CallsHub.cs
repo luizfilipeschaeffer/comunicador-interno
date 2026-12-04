@@ -464,14 +464,7 @@ public class CallsHub(
         var normalized = (state ?? "").Trim().ToLowerInvariant();
         if (normalized == "uninstalled")
         {
-            person.ClientUninstalled = true;
-            person.UpdatedAt = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
-            presence.SetUpdateState(personId, "uninstalled");
-            presence.ForceOffline(personId);
-            var offlineDto = ToDto(person, online: false);
-            await Clients.Others.SendAsync(HubEvents.PersonUpserted, offlineDto);
-            await Clients.All.SendAsync(HubEvents.PresenceChanged, personId, false);
+            await DeactivatePersonAsync(person);
             return;
         }
 
@@ -487,15 +480,17 @@ public class CallsHub(
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
     }
 
-    /// <summary>Client CLI / instalador: marca desinstalação pelo MachineId (sem hub elevado).</summary>
+    /// <summary>CLI / instalador: soft-delete pelo MachineId (Client ou Admin via sufixo |ADM).</summary>
     public async Task ReportClientUninstalled(string machineId)
     {
-        var key = AppConstants.MachineIdForRole(machineId ?? "", asAdmin: false);
+        var raw = (machineId ?? "").Trim().ToUpperInvariant();
+        var asAdmin = raw.EndsWith(AppConstants.AdminMachineSuffix, StringComparison.Ordinal);
+        var key = AppConstants.MachineIdForRole(raw, asAdmin);
         var mac = AppConstants.RawMacFromMachineId(key);
-        var person = await FindPersonForRegisterAsync(key, mac, asAdmin: false, activeOnly: true, migrateId: false)
+        var person = await FindPersonForRegisterAsync(key, mac, asAdmin, activeOnly: true, migrateId: false)
             ?? throw new HubException("Colaborador não encontrado.");
 
-        await ReportUpdateState(person.Id, "uninstalled");
+        await DeactivatePersonAsync(person);
     }
 
     public async Task RemovePerson(int personId, int byAdminPersonId)
@@ -511,15 +506,23 @@ public class CallsHub(
             .FirstOrDefaultAsync(p => p.Id == personId && p.IsActive)
             ?? throw new HubException("Colaborador não encontrado.");
 
+        await DeactivatePersonAsync(person);
+    }
+
+    /// <summary>Soft-delete: some do painel; RegisterPerson reativa no reinstall.</summary>
+    private async Task DeactivatePersonAsync(Person person)
+    {
         person.IsActive = false;
+        person.ClientUninstalled = true;
         person.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
 
+        var personId = person.Id;
+        presence.SetUpdateState(personId, "uninstalled");
         var connections = presence.GetConnections(personId).ToList();
         await Clients.All.SendAsync(HubEvents.PersonRemoved, personId);
         await Clients.All.SendAsync(HubEvents.PresenceChanged, personId, false);
 
-        // Desconecta o agente removido — ele só volta após novo cadastro/reinstall
         foreach (var connectionId in connections)
             presence.SetOffline(connectionId);
     }
