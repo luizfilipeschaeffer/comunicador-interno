@@ -1,0 +1,18 @@
+{
+  "name": "comunicador-interno",
+  "private": true,
+  "scripts": {
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "db:import-sqlite": "node tools/migrate-sqlite-to-pg.mjs"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.0"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "better-sqlite3": "^11.10.0",
+    "pg": "^8.16.0"
+  }
+}

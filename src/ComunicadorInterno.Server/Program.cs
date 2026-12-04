@@ -15,10 +15,12 @@ var dataDir = Environment.GetEnvironmentVariable("COMUNICADOR_DATA_DIR");
 if (string.IsNullOrWhiteSpace(dataDir))
     dataDir = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "..", "data"));
 Directory.CreateDirectory(dataDir);
-var dbPath = Path.Combine(dataDir, "comunicador.db");
 
-builder.Services.AddDbContext<AppDbContext>(o =>
-    o.UseSqlite($"Data Source={dbPath};Cache=Shared;Default Timeout=5"));
+var databaseUrl = Environment.GetEnvironmentVariable("COMUNICADOR_DATABASE_URL");
+if (string.IsNullOrWhiteSpace(databaseUrl))
+    databaseUrl = "Host=127.0.0.1;Port=5432;Database=comunicador;Username=comunicador;Password=comunicador";
+
+builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(databaseUrl));
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSignalR();
 builder.Services.AddHostedService<LanDiscoveryBeacon>();
@@ -31,6 +33,9 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var log = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbBootstrap");
+    // Portainer-safe: retry PG → prisma migrate → import SQLite do volume → seed
+    await DbBootstrap.RunAsync(db, dataDir, databaseUrl, log);
     await DbSeed.InitializeAsync(db);
 }
 
@@ -151,25 +156,8 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
 {
     try
     {
-        // SQLite não ordena DateTimeOffset no SQL — ordena em memória
         var rows = await db.Calls.AsNoTracking()
             .Where(c => c.ToPersonId == personId)
-            .Select(c => new
-            {
-                c.Id,
-                c.MessageTitle,
-                c.MessageBody,
-                c.SentAt,
-                c.DeliveredAt,
-                c.SeenAt,
-                c.ResponseText,
-                FromName = c.FromPerson.FullName,
-                ToName = c.ToPerson.FullName,
-                ToSectorName = c.ToPerson.Sector.Name
-            })
-            .ToListAsync();
-
-        return Results.Ok(rows
             .OrderByDescending(c => c.SentAt)
             .Take(100)
             .Select(c => new CallHistoryItemDto(
@@ -180,9 +168,12 @@ app.MapGet("/api/people/{personId:int}/calls", async (int personId, AppDbContext
                 c.DeliveredAt,
                 c.SeenAt,
                 c.ResponseText,
-                c.FromName,
-                c.ToName,
-                c.ToSectorName)));
+                c.FromPerson.FullName,
+                c.ToPerson.FullName,
+                c.ToPerson.Sector.Name))
+            .ToListAsync();
+
+        return Results.Ok(rows);
     }
     catch (Exception ex)
     {
@@ -206,22 +197,6 @@ app.MapGet("/api/calls", async (AppDbContext db, string? range) =>
         };
 
         var rows = await db.Calls.AsNoTracking()
-            .Select(c => new
-            {
-                c.Id,
-                c.MessageTitle,
-                c.MessageBody,
-                c.SentAt,
-                c.DeliveredAt,
-                c.SeenAt,
-                c.ResponseText,
-                FromName = c.FromPerson.FullName,
-                ToName = c.ToPerson.FullName,
-                ToSectorName = c.ToPerson.Sector.Name
-            })
-            .ToListAsync();
-
-        return Results.Ok(rows
             .Where(c => c.SentAt >= start)
             .OrderByDescending(c => c.SentAt)
             .Take(500)
@@ -233,9 +208,12 @@ app.MapGet("/api/calls", async (AppDbContext db, string? range) =>
                 c.DeliveredAt,
                 c.SeenAt,
                 c.ResponseText,
-                c.FromName,
-                c.ToName,
-                c.ToSectorName)));
+                c.FromPerson.FullName,
+                c.ToPerson.FullName,
+                c.ToPerson.Sector.Name))
+            .ToListAsync();
+
+        return Results.Ok(rows);
     }
     catch (Exception ex)
     {

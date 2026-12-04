@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Sector {
+  Id             Int      @id @default(autoincrement())
+  Name           String
+  NormalizedName String
+  IsAdmin        Boolean
+  Order          Int
+  People         Person[]
+
+  @@unique([NormalizedName], map: "IX_Sectors_NormalizedName")
+  @@map("Sectors")
+}
+
+model Person {
+  Id                Int       @id @default(autoincrement())
+  FullName          String
+  Nickname          String?
+  Extension         String?
+  MachineId         String
+  MacAddress        String
+  MachineGuid       String?
+  LastIpAddress     String?
+  HostName          String?
+  LastSeenAt        DateTime? @db.Timestamptz
+  SectorId          Int
+  IsManager         Boolean   @default(false)
+  ClientUninstalled Boolean   @default(false)
+  IsActive          Boolean   @default(true)
+  CreatedAt         DateTime  @db.Timestamptz
+  UpdatedAt         DateTime  @db.Timestamptz
+  Sector            Sector    @relation(fields: [SectorId], references: [Id], onDelete: Cascade)
+  CallsFrom         Call[]    @relation("CallsFrom")
+  CallsTo           Call[]    @relation("CallsTo")
+
+  @@unique([MachineId], map: "IX_People_MachineId")
+  @@index([MacAddress], map: "IX_People_MacAddress")
+  @@index([MachineGuid], map: "IX_People_MachineGuid")
+  @@map("People")
+}
+
+model MessageTemplate {
+  Id            Int     @id @default(autoincrement())
+  Code          String
+  Title         String
+  Body          String
+  BackgroundHex String
+  ResponsesJson String
+  IsActive      Boolean @default(true)
+
+  @@unique([Code], map: "IX_MessageTemplates_Code")
+  @@map("MessageTemplates")
+}
+
+model Call {
+  Id                Int       @id @default(autoincrement())
+  FromPersonId      Int
+  ToPersonId        Int
+  MessageTitle      String
+  MessageBody       String
+  BackgroundHex     String
+  ResponsesJson     String
+  ResponseText      String?
+  ParentCallId      Int?
+  ResponderPersonId Int?
+  SentAt            DateTime  @db.Timestamptz
+  DeliveredAt       DateTime? @db.Timestamptz
+  SeenAt            DateTime? @db.Timestamptz
+  FromPerson        Person    @relation("CallsFrom", fields: [FromPersonId], references: [Id], onDelete: Restrict)
+  ToPerson          Person    @relation("CallsTo", fields: [ToPersonId], references: [Id], onDelete: Restrict)
+  ParentCall        Call?     @relation("CallParent", fields: [ParentCallId], references: [Id], onDelete: Restrict)
+  ChildCalls        Call[]    @relation("CallParent")
+
+  @@index([FromPersonId], map: "IX_Calls_FromPersonId")
+  @@index([ToPersonId], map: "IX_Calls_ToPersonId")
+  @@index([ParentCallId], map: "IX_Calls_ParentCallId")
+  @@map("Calls")
+}
+
+model AppRelease {
+  Id            Int      @id @default(autoincrement())
+  App           String
+  Version       String
+  PackagePath   String
+  PackageSha256 String
+  UpdatedAt     DateTime @db.Timestamptz
+
+  @@unique([App], map: "IX_AppReleases_App")
+  @@map("AppReleases")
+}

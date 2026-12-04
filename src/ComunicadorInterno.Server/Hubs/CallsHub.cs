@@ -117,7 +117,7 @@ public class CallsHub(
         await Clients.Others.SendAsync(HubEvents.PersonUpserted, dto);
         await Clients.Others.SendAsync(HubEvents.PresenceChanged, person.Id, true);
 
-        // Snapshot no Register: o client não precisa chamar Join em seguida (evita falha/SQLite lock).
+        // Snapshot no Register: o client não precisa chamar Join em seguida.
         var people = await SnapshotAsync();
         await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
         return dto;

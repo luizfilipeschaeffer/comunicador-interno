@@ -1,10 +1,31 @@
 # Dev local no Docker Desktop (Windows).
 # Variáveis: arquivo .env na pasta do projeto (carregado automaticamente) ou Environment no shell.
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: comunicador-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - comunicador-pg:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-comunicador}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-comunicador}
+      POSTGRES_DB: ${POSTGRES_DB:-comunicador}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-comunicador} -d ${POSTGRES_DB:-comunicador}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   comunicador-server:
     build: .
     container_name: comunicador-server
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "5050:8080"
     volumes:
@@ -16,15 +37,8 @@ services:
       COMUNICADOR_DATA_DIR: /data
       COMUNICADOR_DISABLE_BEACON: "1"
       ASPNETCORE_URLS: http://0.0.0.0:8080
+      # bridge network → hostname do serviço postgres
+      COMUNICADOR_DATABASE_URL: ${COMUNICADOR_DATABASE_URL:-Host=postgres;Port=5432;Database=comunicador;Username=comunicador;Password=comunicador}
 
-  # Browser UI para consultar/editar o SQLite (sem auth — só LAN/dev).
-  sqlite-web:
-    image: coleifer/sqlite-web:latest
-    container_name: comunicador-sqlite-web
-    restart: unless-stopped
-    ports:
-      - "${SQLITE_WEB_PORT:-5052}:8080"
-    volumes:
-      - ./data:/data:ro
-    environment:
-      SQLITE_DATABASE: comunicador.db
+volumes:
+  comunicador-pg:

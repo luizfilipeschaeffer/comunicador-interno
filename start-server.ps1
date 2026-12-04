@@ -17,6 +17,8 @@ Write-Host "COMUNICADOR_ADVERTISE_URL=$($env:COMUNICADOR_ADVERTISE_URL)"
 Write-Host "(modo Windows Dev — em Linux/Portainer o relay nao e necessario)"
 
 dotnet publish tools/DiscoveryRelay/DiscoveryRelay.csproj -c Release -o "$root\ComunicadorInterno\DiscoveryRelay" | Out-Null
+
+# Postgres healthy + Server (migrate/import/seed rodam no startup do .NET).
 docker compose -f docker-compose.windows-dev.yml up -d --build
 
 Get-Process ComunicadorInterno.DiscoveryRelay -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -24,3 +26,4 @@ Start-Process -FilePath "$root\ComunicadorInterno\DiscoveryRelay\ComunicadorInte
     -WorkingDirectory "$root\ComunicadorInterno\DiscoveryRelay"
 
 Write-Host "Pronto. API + DiscoveryRelay no host."
+Write-Host "Studio (opcional): .\db-studio.ps1"

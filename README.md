@@ -21,37 +21,39 @@ COMUNICADOR_ADVERTISE_URL=http://192.168.60.162:5050
 ASPNETCORE_URLS=http://0.0.0.0:5050
 COMUNICADOR_DISPLAY_NAME=Comunicador Interno
 COMUNICADOR_INSTANCE_ID=comunicador-1
+COMUNICADOR_DATABASE_URL=Host=127.0.0.1;Port=5432;Database=comunicador;Username=comunicador;Password=comunicador
+POSTGRES_USER=comunicador
+POSTGRES_PASSWORD=comunicador
+POSTGRES_DB=comunicador
 ```
 
-Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stack bastam.
+Não é necessário arquivo `.env` dentro do Portainer — as variáveis da stack bastam. Veja `.env.example` para a lista completa (inclui `DATABASE_URL` do Prisma).
 
-2. Cole/use o `docker-compose.yml` e faça Deploy.
-3. Atualizar a stack (Git): **desmarque** “Pull latest image versions” / “Re-pull image”.
+2. Cole/use o `docker-compose.yml` e faça Deploy (sobe **Postgres** + Server).
+3. **Redeploy no Portainer:** o Server, sozinho, (1) espera o Postgres, (2) aplica `prisma/migrations`, (3) se existir `/data/comunicador.db` e a base PG estiver vazia, importa os dados, (4) roda o seed. Não precisa de `npm run db:deploy` nem import manual no host.
+4. Atualizar a stack (Git): **desmarque** “Pull latest image versions” / “Re-pull image”.
    A imagem é **build local** (`build: .` + `pull_policy: build`) — não existe no Docker Hub.
-4. Portas típicas:
+5. Portas típicas:
    - **TCP** (conforme `ASPNETCORE_URLS`, ex. 5050) — HTTP + SignalR
    - **UDP 5051** — discovery
-   - **TCP 5052** — `sqlite-web` (consultar o `comunicador.db` no browser)
+   - **TCP 5432** — Postgres
 
-Firewall do Linux: liberar a porta TCP do Server, `5051/udp` e, se for usar a UI do banco, `5052/tcp`.
+Firewall do Linux: liberar a porta TCP do Server, `5051/udp` e, se for editar o banco de outra máquina, `5432/tcp` (restrinja por LAN/VPN).
 
-### Consultar o banco no browser (`sqlite-web`)
+Variáveis mínimas na stack: `COMUNICADOR_ADVERTISE_URL`, `ASPNETCORE_URLS`, `COMUNICADOR_DATABASE_URL` (default já aponta para `127.0.0.1:5432` com host network). Credenciais Postgres alinhadas com `POSTGRES_*`.
 
-A stack sobe um sidecar **coleifer/sqlite-web** no **mesmo volume** `/data` (somente leitura):
+### Consultar / editar o banco (Prisma Studio)
 
-| Ambiente | URL |
-|----------|-----|
-| **Produção (Portainer)** | `http://IP_DO_SERVIDOR:5052` — este é o DB real |
-| Dev local (Docker Desktop) | http://127.0.0.1:5052 — só o `./data` local (stub) |
-
-Sem autenticação — use só na LAN/VPN, ou feche a porta 5052 no firewall quando não precisar. Porta: `SQLITE_WEB_PORT` (default `5052`).
+O schema é dono do **Prisma** (`prisma/`); o Server usa **EF Core + Npgsql** só para ler/escrever em runtime.
 
 ```powershell
-.\start-sqlite-web.ps1 -ProdHint   # imprime URL do Server de produção
-.\start-sqlite-web.ps1             # sobe UI no DB local de dev
+.\db-studio.ps1
+# ou: npm run db:studio
 ```
 
-**Não apague** linhas no sqlite-web. No Admin use **Remover pessoa** (`IsActive=false`).
+Abre no browser (default `http://127.0.0.1:5555`). Use `DATABASE_URL` apontando para o Postgres desejado.
+
+**Não apague** linhas de pessoas no Studio. No Admin use **Remover pessoa** (`IsActive=false`).
 
 ### Identidade de máquina (MAC Npcap / loopback)
 
@@ -77,10 +79,11 @@ docker build -t comunicador-interno-server:latest .
 Broadcast UDP da bridge do Desktop **não** chega na LAN. Use o compose de dev + relay no host:
 
 ```powershell
-$env:COMUNICADOR_ADVERTISE_URL = "http://192.168.60.162:5050"
-docker compose -f docker-compose.windows-dev.yml up -d --build
-.\start-server.ps1
+.\start-server.ps1   # Postgres → Server (migrate + import automáticos) + DiscoveryRelay
+.\db-studio.ps1      # opcional — editar dados (npm / Prisma Studio)
 ```
+
+No compose Windows-dev o Server usa `Host=postgres`; Prisma/Studio no host usam `127.0.0.1:5432`.
 
 ## Apps Windows
 

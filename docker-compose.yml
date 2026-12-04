@@ -3,6 +3,24 @@
 # Docker Compose carrega .env automaticamente para ${VAR} (sem env_file).
 # network_mode: host faz o beacon UDP sair na LAN real.
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: comunicador-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - comunicador-pg:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-comunicador}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-comunicador}
+      POSTGRES_DB: ${POSTGRES_DB:-comunicador}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-comunicador} -d ${POSTGRES_DB:-comunicador}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   comunicador-server:
     build: .
     image: comunicador-interno-server:latest
@@ -10,6 +28,9 @@ services:
     container_name: comunicador-server
     restart: unless-stopped
     network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - comunicador-data:/data
     environment:
@@ -19,19 +40,9 @@ services:
       COMUNICADOR_DATA_DIR: ${COMUNICADOR_DATA_DIR:-/data}
       COMUNICADOR_DISABLE_BEACON: ${COMUNICADOR_DISABLE_BEACON:-0}
       ASPNETCORE_URLS: ${ASPNETCORE_URLS:-http://0.0.0.0:5050}
-
-  # Browser UI para consultar o SQLite. Sem auth — restrinja por firewall/LAN.
-  # Porta host separada (o Server usa host network na 5050).
-  sqlite-web:
-    image: coleifer/sqlite-web:latest
-    container_name: comunicador-sqlite-web
-    restart: unless-stopped
-    ports:
-      - "${SQLITE_WEB_PORT:-5052}:8080"
-    volumes:
-      - comunicador-data:/data:ro
-    environment:
-      SQLITE_DATABASE: comunicador.db
+      # host network → Postgres publicado em 127.0.0.1:5432
+      COMUNICADOR_DATABASE_URL: ${COMUNICADOR_DATABASE_URL:-Host=127.0.0.1;Port=5432;Database=comunicador;Username=comunicador;Password=comunicador}
 
 volumes:
   comunicador-data:
+  comunicador-pg:

@@ -4,6 +4,7 @@
 data/*.db
 data/*.db-*
 .env
+node_modules/
 *.user
 ComunicadorInterno/
 .tools/
