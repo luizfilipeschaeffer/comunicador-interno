@@ -76,7 +76,7 @@ internal static class InstallEngine
         return s is not null && s.Length > 0;
     }
 
-    /// <summary>Extrai payload embutido (ou copia do share/ao lado) para pasta local de trabalho.</summary>
+    /// <summary>Extrai payload embutido (ou copia ao lado do Install.exe) para pasta local de trabalho.</summary>
     public static string EnsureExtracted(string logicalName, string fileName)
     {
         Directory.CreateDirectory(PayloadWorkDir);
@@ -91,7 +91,7 @@ internal static class InstallEngine
             return dest;
         }
 
-        // Fallback: ao lado do Install.exe / pastas Client|Admin / share
+        // Fallback: ao lado do Install.exe / pastas Client|Admin (dev local)
         var baseDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
         string[] candidates =
         [
@@ -99,9 +99,6 @@ internal static class InstallEngine
             Path.Combine(baseDir, "Client", fileName),
             Path.Combine(baseDir, "Admin", fileName),
             Path.Combine(baseDir, "AdminSimple", fileName),
-            Path.Combine(@"\\192.168.60.160\Instalacao\ComunicadorInterno", "Client", fileName),
-            Path.Combine(@"\\192.168.60.160\Instalacao\ComunicadorInterno", "Admin", fileName),
-            Path.Combine(@"\\192.168.60.160\Instalacao\ComunicadorInterno", "AdminSimple", fileName),
         ];
 
         var found = candidates.FirstOrDefault(File.Exists)

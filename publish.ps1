@@ -1,9 +1,11 @@
-# Publica Install.exe (full) e/ou InstallAdminSimple.exe no share UNC.
-# Client/Admin entram so como payload embutido.
+# Publica Install.exe (full) e/ou InstallAdminSimple.exe em GitHub Releases.
+# Client/Admin entram so como payload embutido. Sem share UNC.
 param(
     [switch]$All,
     [ValidateSet('Admin', 'AdminSimple', 'Client', 'Installer', 'AdminSimpleInstaller', 'DiscoveryRelay')]
-    [string[]]$Apps
+    [string[]]$Apps,
+    [switch]$SkipGitHub,
+    [switch]$SkipServerRegister
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,13 +13,16 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
 $ver = Get-Date -Format "yyyy.MM.dd.HHmm"
-$shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) { $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\') } else { "\\192.168.60.160\Instalacao\ComunicadorInterno" }
+$tag = "v$ver"
+$githubRepo = if ($env:COMUNICADOR_RELEASE_REPO) { $env:COMUNICADOR_RELEASE_REPO.Trim().Trim('/') } else { "luizfilipeschaeffer/comunicador-interno" }
 $serverUrl = if ($env:COMUNICADOR_ADVERTISE_URL) { $env:COMUNICADOR_ADVERTISE_URL.TrimEnd('/') } else { "http://192.168.60.162:5050" }
 $stageRoot = Join-Path $root "ComunicadorInterno\.stage\$ver"
 $statePath = Join-Path $root "ComunicadorInterno\.publish-state.json"
+$releaseAssetUrl = "https://github.com/$githubRepo/releases/download/$tag/Install.exe"
 
-Write-Host "Versao: $ver"
-Write-Host "Share:  $shareRoot (Install.exe + InstallAdminSimple.exe)"
+Write-Host "Versao: $ver ($tag)"
+Write-Host "GitHub: $githubRepo"
+Write-Host "Asset:  $releaseAssetUrl"
 Write-Host "Stage:  $stageRoot"
 
 function Assert-LastExitCode($step) {
@@ -26,83 +31,99 @@ function Assert-LastExitCode($step) {
     }
 }
 
-function Copy-FileRetry {
+function Publish-GitHubRelease {
     param(
-        [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][string]$Destination,
-        [int]$Attempts = 5,
-        [int]$DelayMs = 800
+        [string]$Tag,
+        [string]$Version,
+        [string[]]$AssetPaths
     )
-    $last = $null
-    for ($i = 1; $i -le $Attempts; $i++) {
-        try {
-            Copy-Item -LiteralPath $Path -Destination $Destination -Force -ErrorAction Stop
-            return $true
-        }
-        catch {
-            $last = $_
-            if ($i -lt $Attempts) { Start-Sleep -Milliseconds $DelayMs }
-        }
+    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    if (-not $gh) {
+        Write-Warning "gh CLI nao encontrado — pulei GitHub Release. Instale: https://cli.github.com/"
+        return $false
     }
-    Write-Warning "Nao atualizou $Destination (em uso?). Fonte: $Path — $($last.Exception.Message)"
-    return $false
+
+    $files = @($AssetPaths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if ($files.Count -eq 0) {
+        Write-Warning "Nenhum asset para upload no release $Tag"
+        return $false
+    }
+
+    & gh release view $Tag -R $githubRepo 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Release $Tag ja existe — atualizando assets..."
+        & gh release upload $Tag @files -R $githubRepo --clobber
+        Assert-LastExitCode "gh release upload $Tag"
+    }
+    else {
+        Write-Host "Criando release $Tag..."
+        & gh release create $Tag @files -R $githubRepo `
+            --title "Comunicador Interno $Version" `
+            --notes "Install.exe embute Client/Admin/AdminSimple (quiet update via --app)."
+        Assert-LastExitCode "gh release create $Tag"
+    }
+    Write-Host "  GitHub Release: https://github.com/$githubRepo/releases/tag/$Tag"
+    return $true
 }
 
 function Register-AppReleases {
     param(
         [string]$ServerUrl,
         [string]$Version,
-        [string]$InstallPath,
+        [string]$PackageUrl,
         [string]$PayloadDir,
-        [string]$ShareRootPath
+        [string]$InstallExePath
     )
-    if (-not $ServerUrl -or -not (Test-Path -LiteralPath $InstallPath)) { return }
+    if (-not $ServerUrl) { return }
 
-    # PackagePath = exe do app no share (frota legado copia esse arquivo no force).
-    # Install.exe continua no share para mid/new (SilentInstallUpdate).
+    # Todos os apps apontam para o mesmo Install.exe no GitHub; quiet filtra com --app.
     $map = @{
-        client         = @{ File = "ComunicadorInterno.Client.exe"; Sub = "Client" }
-        admin          = @{ File = "ComunicadorInterno.Admin.exe"; Sub = "Admin" }
-        "admin-simple" = @{ File = "ComunicadorInterno.AdminSimple.exe"; Sub = "AdminSimple" }
+        client         = "ComunicadorInterno.Client.exe"
+        admin          = "ComunicadorInterno.Admin.exe"
+        "admin-simple" = "ComunicadorInterno.AdminSimple.exe"
     }
     foreach ($app in $map.Keys) {
-        $file = $map[$app].File
-        $sub = $map[$app].Sub
+        $file = $map[$app]
         $payload = Join-Path $PayloadDir $file
-        $shareExe = Join-Path $ShareRootPath (Join-Path $sub $file)
         $sha = ""
         if (Test-Path -LiteralPath $payload) {
             $sha = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
         }
-        $packagePath = if (Test-Path -LiteralPath $shareExe) { $shareExe } else { $InstallPath }
         $body = @{
             app           = $app
             version       = $Version
-            packagePath   = $packagePath
+            packagePath   = $PackageUrl
             packageSha256 = $sha
         } | ConvertTo-Json
         try {
             Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" `
                 -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 15 | Out-Null
-            Write-Host "  release/$app → $Version ($packagePath)"
+            Write-Host "  release/$app → $Version ($PackageUrl)"
         }
         catch {
             Write-Warning "Nao registrou release/$app em $ServerUrl : $($_.Exception.Message)"
         }
     }
 
-    # Hospeda Install.exe no server (HTTP) — tarefa SYSTEM nao depende do UNC.
-    # Sempre preferir cópia local (share costuma estar locked logo após o Copy-Item).
-    $localFallback = Join-Path $root "ComunicadorInterno\Install.exe"
-    $uploadSrc = if (Test-Path -LiteralPath $localFallback) { $localFallback } else { $InstallPath }
-    try {
-        $mb = [math]::Round((Get-Item -LiteralPath $uploadSrc).Length / 1MB, 1)
-        Invoke-WebRequest -Method Put -Uri "$ServerUrl/api/releases/install-package" `
-            -InFile $uploadSrc -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
-        Write-Host "  install-package → ${mb}MB no server (from $uploadSrc)"
+    # Fallback opcional: hospeda Install.exe no server LAN.
+    $uploadSrc = $null
+    if ($InstallExePath -and (Test-Path -LiteralPath $InstallExePath)) {
+        $uploadSrc = $InstallExePath
     }
-    catch {
-        Write-Warning "Nao enviou Install.exe para $ServerUrl/api/releases/install-package : $($_.Exception.Message)"
+    else {
+        $localFallback = Join-Path $root "ComunicadorInterno\Install.exe"
+        if (Test-Path -LiteralPath $localFallback) { $uploadSrc = $localFallback }
+    }
+    if ($uploadSrc) {
+        try {
+            $mb = [math]::Round((Get-Item -LiteralPath $uploadSrc).Length / 1MB, 1)
+            Invoke-WebRequest -Method Put -Uri "$ServerUrl/api/releases/install-package" `
+                -InFile $uploadSrc -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
+            Write-Host "  install-package → ${mb}MB no server (fallback)"
+        }
+        catch {
+            Write-Warning "Nao enviou Install.exe para $ServerUrl/api/releases/install-package : $($_.Exception.Message)"
+        }
     }
 }
 
@@ -182,50 +203,6 @@ function Publish-SingleExe($project, $outDir, $version, [bool]$SelfContained = $
         Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
-function Clear-ShareKeepCanonical {
-    # Mantém Install.exe (mid/new) + pastas Client/Admin/AdminSimple (legado force via PackagePath).
-    if (-not (Test-Path -LiteralPath $shareRoot)) {
-        New-Item -ItemType Directory -Force -Path $shareRoot | Out-Null
-        return
-    }
-    $keep = @{
-        'Install.exe' = $true
-        'InstallAdminSimple.exe' = $true
-        'Client' = $true
-        'Admin' = $true
-        'AdminSimple' = $true
-    }
-    Get-ChildItem -LiteralPath $shareRoot -Force | ForEach-Object {
-        if ($keep.ContainsKey($_.Name)) { return }
-        try {
-            Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop
-            Write-Host "Share removido: $($_.Name)"
-        }
-        catch {
-            Write-Warning "Nao removeu $($_.FullName): $($_.Exception.Message)"
-        }
-    }
-}
-
-function Publish-SharePayloads {
-    param([string]$PayloadDir)
-    $pairs = @(
-        @{ Sub = 'Client'; File = 'ComunicadorInterno.Client.exe' },
-        @{ Sub = 'Admin'; File = 'ComunicadorInterno.Admin.exe' },
-        @{ Sub = 'AdminSimple'; File = 'ComunicadorInterno.AdminSimple.exe' }
-    )
-    foreach ($p in $pairs) {
-        $src = Join-Path $PayloadDir $p.File
-        if (-not (Test-Path -LiteralPath $src)) { continue }
-        $destDir = Join-Path $shareRoot $p.Sub
-        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-        $dest = Join-Path $destDir $p.File
-        if (Copy-FileRetry -Path $src -Destination $dest) {
-            Write-Host "Share payload: $dest"
-        }
-    }
-}
-
 function Clear-LocalPublishExtras {
     $localRoot = Join-Path $root "ComunicadorInterno"
     if (-not (Test-Path $localRoot)) { return }
@@ -280,7 +257,6 @@ $catalog = @(
     }
 )
 
-# Aliases → Installer full; AdminSimple → instalador separado
 $aliasToFullInstaller = @('Admin', 'Client', 'Installer')
 
 $state = Read-PublishState
@@ -332,6 +308,9 @@ Write-Host ""
 Write-Host ("Publicando: " + (($selected | ForEach-Object { $_.Key }) -join ', '))
 
 $publishedPaths = @()
+$releaseAssets = New-Object System.Collections.Generic.List[string]
+$fullPayloadDir = $null
+$fullInstallLocal = $null
 $clientProj = 'src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj'
 $adminProj = 'src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj'
 $adminSimpleProj = 'src/ComunicadorInterno.AdminSimple/ComunicadorInterno.AdminSimple.csproj'
@@ -381,6 +360,7 @@ foreach ($item in $selected) {
             $aSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.Admin.exe")).Length / 1MB, 1)
             $sSize = [math]::Round((Get-Item (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe")).Length / 1MB, 1)
             Write-Host "  payloads: Client=${cSize}MB Admin=${aSize}MB AdminSimple=${sSize}MB"
+            $fullPayloadDir = $payloadDir
         }
 
         $stageDir = Join-Path $stageRoot $item.Key
@@ -401,36 +381,25 @@ foreach ($item in $selected) {
             Write-Warning "Nao atualizou $localExe (em uso). Fonte: $srcExe"
         }
 
-        New-Item -ItemType Directory -Force -Path $shareRoot | Out-Null
-        if ($item.Flavor -eq 'Full') {
-            Clear-ShareKeepCanonical
-        }
-        $destExe = Join-Path $shareRoot $item.Exe
-        if (Copy-FileRetry -Path $srcExe -Destination $destExe) {
-            Write-Host "Share: $destExe"
-        }
-
-        if ($item.Flavor -eq 'Full') {
-            Publish-SharePayloads -PayloadDir $payloadDir
-            # Register usa fallback local se o share estiver locked
-            Register-AppReleases -ServerUrl $serverUrl -Version $ver -InstallPath $destExe `
-                -PayloadDir $payloadDir -ShareRootPath $shareRoot
-        }
-        else {
-            # Compat legado: payload AdminSimple no share mesmo no instalador separado
-            $shareSimpleDir = Join-Path $shareRoot "AdminSimple"
-            New-Item -ItemType Directory -Force -Path $shareSimpleDir | Out-Null
-            $shareSimpleExe = Join-Path $shareSimpleDir "ComunicadorInterno.AdminSimple.exe"
-            if (Copy-FileRetry -Path (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe") -Destination $shareSimpleExe) {
-                Write-Host "Share payload: $shareSimpleExe"
-            }
-        }
-
+        $releaseAssets.Add($srcExe)
         $publishedPaths += $localExe
-        if (Test-Path -LiteralPath $destExe) { $publishedPaths += $destExe }
+        if ($item.Flavor -eq 'Full') { $fullInstallLocal = $localExe }
         if ($head) { $state[$item.Key] = $head }
         continue
     }
+}
+
+if (-not $SkipGitHub -and $releaseAssets.Count -gt 0) {
+    Write-Host ""
+    Write-Host ">>> GitHub Release $tag"
+    [void](Publish-GitHubRelease -Tag $tag -Version $ver -AssetPaths $releaseAssets.ToArray())
+}
+
+if (-not $SkipServerRegister -and $fullPayloadDir -and $fullInstallLocal) {
+    Write-Host ""
+    Write-Host ">>> Register releases no server"
+    Register-AppReleases -ServerUrl $serverUrl -Version $ver -PackageUrl $releaseAssetUrl `
+        -PayloadDir $fullPayloadDir -InstallExePath $fullInstallLocal
 }
 
 Clear-LocalPublishExtras
@@ -450,5 +419,6 @@ foreach ($p in $publishedPaths) {
     Write-Host "  $p"
 }
 Write-Host ""
-Write-Host "Share: Install.exe + InstallAdminSimple.exe + Client/Admin/AdminSimple"
+Write-Host "GitHub: https://github.com/$githubRepo/releases/tag/$tag"
+Write-Host "Latest: https://github.com/$githubRepo/releases/latest/download/Install.exe"
 Write-Host "Forcar: .\publish.ps1 -All"

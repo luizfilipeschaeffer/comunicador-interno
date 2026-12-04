@@ -62,7 +62,7 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
     }));
 });
 
-// Install.exe hospedado no server — frota SYSTEM baixa via HTTP quando SMB/UNC falha.
+// Install.exe hospedado no server — fallback LAN se GitHub Releases estiver inacessível.
 // Rotas literais ANTES de /api/releases/{app}.
 var packagesDir = Path.Combine(dataDir, "packages");
 Directory.CreateDirectory(packagesDir);
@@ -98,6 +98,7 @@ app.MapPut("/api/releases/install-package", async (HttpRequest request) =>
     }
 });
 
+// packagePath = URL HTTPS do Install.exe no GitHub Releases (clients baixam direto).
 app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
 {
     var app = (body.App ?? "").Trim().ToLowerInvariant();
@@ -105,6 +106,11 @@ app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
         return Results.BadRequest(new { error = "app deve ser client, admin ou admin-simple" });
     if (string.IsNullOrWhiteSpace(body.Version) || string.IsNullOrWhiteSpace(body.PackagePath))
         return Results.BadRequest(new { error = "version e packagePath são obrigatórios" });
+
+    var packagePath = body.PackagePath.Trim();
+    if (!(packagePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+          || packagePath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+        return Results.BadRequest(new { error = "packagePath deve ser URL http(s) do asset (GitHub Releases)" });
 
     var row = await db.AppReleases.FirstOrDefaultAsync(r => r.App == app);
     if (row is null)
@@ -114,7 +120,7 @@ app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
     }
 
     row.Version = body.Version.Trim();
-    row.PackagePath = body.PackagePath.Trim();
+    row.PackagePath = packagePath;
     row.PackageSha256 = (body.PackageSha256 ?? "").Trim().ToUpperInvariant();
     row.UpdatedAt = DateTimeOffset.UtcNow;
     await db.SaveChangesAsync();

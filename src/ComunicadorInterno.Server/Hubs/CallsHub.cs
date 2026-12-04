@@ -270,9 +270,8 @@ public class CallsHub(
     }
 
     /// <summary>
-    /// PackagePath preferencial = Client.exe no share (frota legado copia esse path no force).
-    /// Fallback = Install.exe (mid/new usam SilentInstallUpdate e ignoram/refrescam o Install).
-    /// Não usa File.Exists no server Linux — paths vêm do publish Windows.
+    /// PackagePath = URL HTTPS do Install.exe no GitHub Releases (mid/new baixam e rodam quiet).
+    /// Fallback = latest release download URL.
     /// </summary>
     private async Task<UpdateAvailableDto> BuildClientUpdateDtoAsync()
     {
@@ -282,13 +281,12 @@ public class CallsHub(
             throw new HubException("Nenhum release de client registrado no servidor.");
 
         var packagePath = release.PackagePath?.Trim() ?? "";
-        var clientOnShare = Path.Combine(
-            SilentInstallUpdate.ShareRoot, "Client", "ComunicadorInterno.Client.exe");
-
         if (string.IsNullOrWhiteSpace(packagePath)
-            || packagePath.Contains("comunicador-hold", StringComparison.OrdinalIgnoreCase))
+            || packagePath.Contains("comunicador-hold", StringComparison.OrdinalIgnoreCase)
+            || (!SilentInstallUpdate.IsHttpUrl(packagePath)
+                && packagePath.Contains('\\', StringComparison.Ordinal)))
         {
-            packagePath = clientOnShare;
+            packagePath = SilentInstallUpdate.ReleaseDownloadUrl(release.Version);
         }
 
         return new UpdateAvailableDto(

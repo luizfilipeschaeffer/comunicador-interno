@@ -211,7 +211,7 @@ internal static class ClientCli
             ClientUpdateApplier.ReplaceInstalledExe(sourceExe);
         else if (!File.Exists(ClientServiceConstants.InstalledExePath))
             throw new InvalidOperationException(
-                "Exe instalado ausente. Execute o install a partir do share.");
+                "Exe instalado ausente. Execute Install.exe (GitHub Releases).");
 
         var seed = new { FullName = name.Trim(), SectorName = sector.Trim(), Reassociate = true, IsManager = isManager };
         File.WriteAllText(ClientServiceConstants.SeedIdentityPath,
@@ -778,7 +778,7 @@ internal static class ClientCli
         var needReplace = !File.Exists(installed) || !sameExe;
         if (needReplace && sameExe && !File.Exists(installed))
             throw new InvalidOperationException(
-                "Exe instalado ausente. Execute --fix a partir do share (não do caminho vazio).");
+                "Exe instalado ausente. Execute --fix via Install.exe (não do caminho vazio).");
 
         if (needReplace || File.Exists(ClientServiceConstants.PendingUpdatePath))
         {

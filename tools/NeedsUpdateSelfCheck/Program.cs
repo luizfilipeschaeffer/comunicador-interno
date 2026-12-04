@@ -1,4 +1,4 @@
-// Self-check: NeedsUpdate + path canônico do Install no share.
+// Self-check: NeedsUpdate + URL canônica do Install no GitHub Releases.
 // Rodar: dotnet run --project tools/NeedsUpdateSelfCheck
 using ComunicadorInterno.Shared;
 
@@ -23,19 +23,30 @@ if (!string.Equals(SilentInstallUpdate.ResolveServerUrl("http://example:5050/"),
         StringComparison.OrdinalIgnoreCase))
     throw new Exception("ResolveServerUrl deve trimmar barra final");
 
-// ResolveFreshInstallExe: não deve lançar; com share/default pode retornar path
 _ = SilentInstallUpdate.ResolveFreshInstallExe();
 
-var expected = Path.Combine(
-    SilentInstallUpdate.DefaultShareRoot.TrimEnd('\\', '/'),
-    "Install.exe");
-if (!string.Equals(SilentInstallUpdate.ShareInstallExePath, expected, StringComparison.OrdinalIgnoreCase)
-    && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("COMUNICADOR_SHARE_ROOT")))
-    throw new Exception($"ShareInstallExePath esperado {expected}, veio {SilentInstallUpdate.ShareInstallExePath}");
+if (!SilentInstallUpdate.IsHttpUrl(SilentInstallUpdate.LatestReleaseDownloadUrl))
+    throw new Exception("LatestReleaseDownloadUrl deve ser http(s)");
 
-if (!string.Equals(ReleaseUpdate.CanonicalInstallPackagePath, SilentInstallUpdate.ShareInstallExePath,
+var expectedLatest =
+    $"https://github.com/{SilentInstallUpdate.DefaultGitHubRepo}/releases/latest/download/{SilentInstallUpdate.DefaultReleaseAsset}";
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("COMUNICADOR_RELEASE_REPO"))
+    && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("COMUNICADOR_RELEASE_ASSET"))
+    && !string.Equals(SilentInstallUpdate.LatestReleaseDownloadUrl, expectedLatest, StringComparison.OrdinalIgnoreCase))
+    throw new Exception($"LatestReleaseDownloadUrl esperado {expectedLatest}, veio {SilentInstallUpdate.LatestReleaseDownloadUrl}");
+
+if (!string.Equals(ReleaseUpdate.CanonicalInstallPackagePath, SilentInstallUpdate.LatestReleaseDownloadUrl,
         StringComparison.OrdinalIgnoreCase))
-    throw new Exception("CanonicalInstallPackagePath deve ser ShareInstallExePath");
+    throw new Exception("CanonicalInstallPackagePath deve ser LatestReleaseDownloadUrl");
+
+var tagged = SilentInstallUpdate.ReleaseDownloadUrl("2026.03.04.1200");
+if (!tagged.Contains("/releases/download/v2026.03.04.1200/", StringComparison.OrdinalIgnoreCase))
+    throw new Exception($"ReleaseDownloadUrl deve prefixar v: {tagged}");
+
+if (!SilentInstallUpdate.IsHttpUrl("https://github.com/x/y/releases/latest/download/Install.exe"))
+    throw new Exception("IsHttpUrl https deve ser true");
+if (SilentInstallUpdate.IsHttpUrl(@"\\server\share\Install.exe"))
+    throw new Exception("IsHttpUrl UNC deve ser false");
 
 // NeedsUpdate: mesma versão → false (sem precisar de arquivo real — path inexistente = false)
 if (FileSha256.NeedsUpdate("DEAD", "1.0.0", @"C:\nao\existe.exe", "1.0.0"))
@@ -52,11 +63,11 @@ try
     if (FileSha256.NeedsUpdate(null, "1.0.0", tmp, "2.0.0"))
         throw new Exception("NeedsUpdate local mais novo deve ser false");
 
-    var releaseSame = new AppReleaseDto("client", "1.0.0", SilentInstallUpdate.ShareInstallExePath, null);
+    var releaseSame = new AppReleaseDto("client", "1.0.0", SilentInstallUpdate.LatestReleaseDownloadUrl, null);
     if (ReleaseUpdate.LocalNeedsUpdate(releaseSame, tmp, "1.0.0"))
         throw new Exception("LocalNeedsUpdate mesma versão deve ser false");
 
-    var releaseNewer = new AppReleaseDto("client", "9.9.9", SilentInstallUpdate.ShareInstallExePath, null);
+    var releaseNewer = new AppReleaseDto("client", "9.9.9", SilentInstallUpdate.LatestReleaseDownloadUrl, null);
     if (!ReleaseUpdate.LocalNeedsUpdate(releaseNewer, tmp, "1.0.0"))
         throw new Exception("LocalNeedsUpdate server mais novo deve ser true");
 }

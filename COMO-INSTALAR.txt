@@ -1,7 +1,7 @@
 Comunicador Interno
 
-Instalar:
-  \\192.168.60.160\Instalacao\ComunicadorInterno\Install.exe
+Instalar (latest release):
+  https://github.com/luizfilipeschaeffer/comunicador-interno/releases/latest/download/Install.exe
 
 Desinstalar:
   Configurações → Aplicativos → Comunicador Interno
@@ -10,7 +10,7 @@ Desinstalar:
 
 Após instalar, o produto aparece em Arquivos e Programas / Aplicativos instalados.
 
-No share:
-  Install.exe                         → instalação / update quiet (versões mid/new)
-  Client\ComunicadorInterno.Client.exe → force legado (copia PackagePath)
-  Admin\ e AdminSimple\                → idem para admins
+Releases:
+  Install.exe              → instalação / update quiet (Client + Admin + AdminSimple)
+  InstallAdminSimple.exe   → só AdminSimple
+  Atualização automática: clients baixam Install.exe do GitHub Releases via HTTPS.

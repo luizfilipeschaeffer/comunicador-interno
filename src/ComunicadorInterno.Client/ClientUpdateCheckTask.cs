@@ -6,7 +6,7 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Tarefa SYSTEM periódica: Client.exe --check-update (gate GetRelease + Install UNC).
+/// Tarefa SYSTEM periódica: Client.exe --check-update (gate GetRelease + Install HTTPS).
 /// </summary>
 internal static class ClientUpdateCheckTask
 {
@@ -21,9 +21,9 @@ internal static class ClientUpdateCheckTask
             ? exePath
             : ClientServiceConstants.InstalledExePath;
         if (!File.Exists(cmd))
-            cmd = Path.Combine(SilentInstallUpdate.DefaultShareRoot, "Install.exe");
+            cmd = SilentInstallUpdate.LocalInstallExePath;
 
-        // Sempre --local quando for Install: evita SYSTEM depender do UNC no relaunch
+        // Sempre --local quando for Install: usa cache ProgramData após download HTTPS
         var args = File.Exists(cmd) && cmd.EndsWith("Install.exe", StringComparison.OrdinalIgnoreCase)
             ? "--quiet --update --app client --local"
             : "--check-update";
@@ -38,7 +38,7 @@ internal static class ClientUpdateCheckTask
                 <?xml version="1.0" encoding="UTF-16"?>
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
                   <RegistrationInfo>
-                    <Description>Comunicador Interno — update silencioso (check-update / Install UNC)</Description>
+                    <Description>Comunicador Interno — update silencioso (check-update / Install HTTPS)</Description>
                   </RegistrationInfo>
                   <Triggers>
                     <TimeTrigger>
@@ -100,7 +100,7 @@ internal static class ClientUpdateCheckTask
     public static void RunNow(bool force = false)
     {
         // Preferir tarefa SYSTEM (escreve ProgramData / aplica quiet com Install local fresco).
-        // Fallback: TryStart no processo atual (user costuma ter UNC; HTTP cobre SYSTEM).
+        // Fallback: TryStart no processo atual (GitHub HTTPS + cache ProgramData).
         SilentInstallUpdate.TryRefreshLocal();
         RunSchtasks($"/Run /TN \"{TaskName}\"");
         if (force)

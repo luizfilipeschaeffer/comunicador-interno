@@ -1,12 +1,10 @@
 # Ponte 1x para frota mid (SilentInstall com Install.exe local defasado/ACL):
-# roda o Install.exe DO UNC (nao o ProgramData velho) e aplica --quiet --update.
-# Frota legado (pré-Install quiet) atualiza via Admin "Forçar" se o share tiver
-# Client\ComunicadorInterno.Client.exe no PackagePath do release.
+# baixa o Install.exe do GitHub Releases (ou usa -InstallExe) e aplica --quiet --update.
 #
 # Exemplos:
 #   .\bootstrap-install-update.ps1
 #   .\bootstrap-install-update.ps1 -App client
-#   .\bootstrap-install-update.ps1 -InstallExe "\\192.168.60.160\Instalacao\ComunicadorInterno\Install.exe"
+#   .\bootstrap-install-update.ps1 -InstallExe "C:\temp\Install.exe"
 
 param(
     [ValidateSet('all', 'client', 'admin', 'admin-simple')]
@@ -16,13 +14,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$githubRepo = if ($env:COMUNICADOR_RELEASE_REPO) { $env:COMUNICADOR_RELEASE_REPO.Trim().Trim('/') } else { "luizfilipeschaeffer/comunicador-interno" }
+$latestUrl = "https://github.com/$githubRepo/releases/latest/download/Install.exe"
+
 if (-not $InstallExe) {
-    $shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) {
-        $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\')
-    } else {
-        "\\192.168.60.160\Instalacao\ComunicadorInterno"
-    }
-    $InstallExe = Join-Path $shareRoot "Install.exe"
+    $cacheDir = Join-Path $env:ProgramData "ComunicadorInterno\Installer"
+    New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+    $InstallExe = Join-Path $cacheDir "Install.exe"
+    Write-Host "Baixando $latestUrl ..."
+    Invoke-WebRequest -Uri $latestUrl -OutFile $InstallExe -UseBasicParsing
 }
 
 if (-not (Test-Path -LiteralPath $InstallExe)) {
@@ -32,14 +32,10 @@ if (-not (Test-Path -LiteralPath $InstallExe)) {
 Write-Host "Bootstrap update silencioso"
 Write-Host "  Install: $InstallExe"
 Write-Host "  App:     $App"
-Write-Host "  (sem --local: o instalador copia UNC → ProgramData e relauncha)"
 
 $p = Start-Process -FilePath $InstallExe `
-    -ArgumentList @('--quiet', '--update', '--app', $App) `
+    -ArgumentList @('--quiet', '--update', '--app', $App, '--local') `
     -Wait -PassThru -WindowStyle Hidden
 
-if ($p.ExitCode -ne 0) {
-    throw "Install quiet update falhou (exit $($p.ExitCode))."
-}
-
-Write-Host "OK — ProgramData atualizado; proximos 'Buscar atualizacao' / 'Forcar atualizacao' usam o Install novo."
+Write-Host "Exit: $($p.ExitCode)"
+exit $p.ExitCode

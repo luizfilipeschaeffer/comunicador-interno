@@ -23,12 +23,17 @@ if (-not $ServerUrl) {
 }
 
 if (-not $SrcExe) {
-    $shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) { $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\') } else { "\\192.168.60.160\Instalacao\ComunicadorInterno" }
-    $SrcExe = Join-Path $shareRoot "Client\ComunicadorInterno.Client.exe"
+    $candidates = @(
+        (Join-Path $root "src\ComunicadorInterno.Installer\payload\ComunicadorInterno.Client.exe"),
+        (Join-Path $root "ComunicadorInterno\Client\ComunicadorInterno.Client.exe")
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c) { $SrcExe = $c; break }
+    }
 }
 
-if (-not (Test-Path -LiteralPath $SrcExe)) {
-    throw "Exe do Client nao encontrado: $SrcExe"
+if (-not $SrcExe -or -not (Test-Path -LiteralPath $SrcExe)) {
+    throw "Exe do Client nao encontrado. Rode .\publish.ps1 -Apps Installer (gera payload) ou passe -SrcExe."
 }
 
 if (-not $User) { $User = $env:COMUNICADOR_FLEET_USER }
@@ -72,7 +77,7 @@ try {
     $holdBody = @{
         app = "client"
         version = "hold-fleet"
-        packagePath = "\\invalid\comunicador-hold.exe"
+        packagePath = "https://invalid.local/comunicador-hold.exe"
         packageSha256 = "0"
     } | ConvertTo-Json
     Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" `
@@ -225,11 +230,11 @@ if ($savedRelease -and $savedRelease.packagePath -and ($savedRelease.packagePath
     }
 }
 elseif ($SrcExe -and (Test-Path $SrcExe)) {
-    # Se nao havia release salvo, registra o exe do fleet
+    # Se nao havia release salvo, registra URL latest do GitHub
     try {
         $sha = (Get-FileHash -LiteralPath $SrcExe -Algorithm SHA256).Hash.ToUpperInvariant()
-        $shareRoot = if ($env:COMUNICADOR_SHARE_ROOT) { $env:COMUNICADOR_SHARE_ROOT.TrimEnd('\') } else { "\\192.168.60.160\Instalacao\ComunicadorInterno" }
-        $pkg = Join-Path $shareRoot "Client\ComunicadorInterno.Client.exe"
+        $repo = if ($env:COMUNICADOR_RELEASE_REPO) { $env:COMUNICADOR_RELEASE_REPO.Trim().Trim('/') } else { "luizfilipeschaeffer/comunicador-interno" }
+        $pkg = "https://github.com/$repo/releases/latest/download/Install.exe"
         $ver = Get-Date -Format "yyyy.MM.dd.HHmm"
         $body = @{ app = "client"; version = $ver; packagePath = $pkg; packageSha256 = $sha } | ConvertTo-Json
         Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" `

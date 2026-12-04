@@ -4,9 +4,8 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Client;
 
 /// <summary>
-/// Tray / hub: update silencioso.
-/// Mid/new: Install.exe (UNC/HTTP → quiet update).
-/// Legado (pré-SilentInstall): PackagePath = Client.exe no share → pending+apply.
+/// Tray / hub: update silencioso via Install.exe (GitHub Releases / HTTP → quiet update).
+/// Ponte legado: PackagePath = arquivo local Client.exe (só se existir no disco).
 /// </summary>
 internal sealed class ClientSilentUpdater
 {
@@ -24,14 +23,11 @@ internal sealed class ClientSilentUpdater
         if (!string.Equals(update.App, "client", StringComparison.OrdinalIgnoreCase))
             return;
 
-        // 1) Caminho atual (Install quiet) — mid/new
-        SilentInstallUpdate.TryRefreshLocal(_hub.ServerUrl);
         var quiet = SilentInstallUpdate.TryStart("client", update.PackagePath, _hub.ServerUrl);
         ClientUpdateCheckTask.RunNow(force: true);
 
-        // 2) Ponte legado: se quiet não subiu, aplica Client.exe do PackagePath (frota antiga)
         if (!quiet)
-            TryLegacyShareClientApply(update);
+            TryLegacyLocalClientApply(update);
 
         _ = ReportUpdatingAsync();
     }
@@ -46,26 +42,27 @@ internal sealed class ClientSilentUpdater
             if (started)
                 return;
 
-            // Voluntário: se ainda desatualizado e release aponta Client.exe, usa ponte legado
             var release = await _hub.GetReleaseAsync("client");
             if (release is null || !ReleaseUpdate.LocalNeedsUpdate(release))
                 return;
-            TryLegacyShareClientApply(new UpdateAvailableDto(
+            TryLegacyLocalClientApply(new UpdateAvailableDto(
                 release.App, release.Version, release.PackagePath, release.PackageSha256));
         }
         catch { /* silencioso */ }
     }
 
     /// <summary>
-    /// Compat com ClientSilentUpdater antigo: copia PackagePath (Client.exe) → incoming + apply.
-    /// Ignora se PackagePath for Install.exe (caminho mid/new).
+    /// Compat legado: copia PackagePath local (Client.exe) → incoming + apply.
+    /// No-op se PackagePath for URL HTTPS ou Install.exe.
     /// </summary>
-    internal static bool TryLegacyShareClientApply(UpdateAvailableDto update)
+    internal static bool TryLegacyLocalClientApply(UpdateAvailableDto update)
     {
         try
         {
             var source = update.PackagePath?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(source))
+                return false;
+            if (SilentInstallUpdate.IsHttpUrl(source))
                 return false;
             if (source.EndsWith("Install.exe", StringComparison.OrdinalIgnoreCase))
                 return false;

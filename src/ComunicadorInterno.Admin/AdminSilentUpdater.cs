@@ -3,7 +3,7 @@ using ComunicadorInterno.Shared;
 namespace ComunicadorInterno.Admin;
 
 /// <summary>
-/// Update silencioso: se o servidor tiver versão mais nova, dispara Install.exe do UNC.
+/// Update silencioso: se o servidor tiver versão mais nova, dispara Install.exe (GitHub/HTTP).
 /// Sem UI / sem MessageBox.
 /// </summary>
 internal static class AdminSilentUpdater

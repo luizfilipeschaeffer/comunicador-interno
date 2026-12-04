@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versao sem prefixo v (ex. 2026.03.04.1200). Vazio = timestamp UTC.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -like 'v*') {
+            $tag = $env:GITHUB_REF_NAME
+            $ver = $tag.Substring(1)
+          }
+          elseif ("${{ github.event.inputs.version }}".Trim()) {
+            $ver = "${{ github.event.inputs.version }}".Trim().TrimStart('v', 'V')
+            $tag = "v$ver"
+          }
+          else {
+            $ver = (Get-Date).ToUniversalTime().ToString('yyyy.MM.dd.HHmm')
+            $tag = "v$ver"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "version=$ver tag=$tag"
+
+      - name: Build installers
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $ErrorActionPreference = "Stop"
+          $root = $PWD
+          $stage = Join-Path $root "ComunicadorInterno\.stage\$ver"
+          $payloadDir = Join-Path $root "src\ComunicadorInterno.Installer\payload"
+          New-Item -ItemType Directory -Force -Path $payloadDir, $stage | Out-Null
+
+          function Publish-SingleExe($project, $outDir, $version, [bool]$SelfContained, [string[]]$ExtraProps = @()) {
+            New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+            $sc = if ($SelfContained) { "true" } else { "false" }
+            $extra = @()
+            if ($SelfContained) {
+              $extra += "-p:IncludeNativeLibrariesForSelfExtract=true"
+              $extra += "-p:EnableCompressionInSingleFile=true"
+            }
+            if ($ExtraProps) { $extra += $ExtraProps }
+            dotnet publish $project -c Release -r win-x64 --self-contained $sc `
+              -p:PublishSingleFile=true @extra `
+              -p:DebugType=none -p:DebugSymbols=false `
+              -p:Version=$version -p:InformationalVersion=$version `
+              -o $outDir
+            if ($LASTEXITCODE -ne 0) { throw "publish falhou: $project" }
+            Get-ChildItem $outDir -File | Where-Object { $_.Extension -ne '.exe' } |
+              Remove-Item -Force -ErrorAction SilentlyContinue
+          }
+
+          Publish-SingleExe "src/ComunicadorInterno.Client/ComunicadorInterno.Client.csproj" (Join-Path $stage "Client") $ver $false
+          Publish-SingleExe "src/ComunicadorInterno.Admin/ComunicadorInterno.Admin.csproj" (Join-Path $stage "Admin") $ver $false
+          Publish-SingleExe "src/ComunicadorInterno.AdminSimple/ComunicadorInterno.AdminSimple.csproj" (Join-Path $stage "AdminSimple") $ver $false
+
+          Copy-Item (Join-Path $stage "Client\ComunicadorInterno.Client.exe") (Join-Path $payloadDir "ComunicadorInterno.Client.exe") -Force
+          Copy-Item (Join-Path $stage "Admin\ComunicadorInterno.Admin.exe") (Join-Path $payloadDir "ComunicadorInterno.Admin.exe") -Force
+          Copy-Item (Join-Path $stage "AdminSimple\ComunicadorInterno.AdminSimple.exe") (Join-Path $payloadDir "ComunicadorInterno.AdminSimple.exe") -Force
+
+          Publish-SingleExe "src/ComunicadorInterno.Installer/ComunicadorInterno.Installer.csproj" `
+            (Join-Path $stage "Installer") $ver $true @("-p:InstallerFlavor=Full")
+          Publish-SingleExe "src/ComunicadorInterno.Installer/ComunicadorInterno.Installer.csproj" `
+            (Join-Path $stage "AdminSimpleInstaller") $ver $true @("-p:InstallerFlavor=AdminSimple")
+
+          New-Item -ItemType Directory -Force -Path (Join-Path $root "ComunicadorInterno") | Out-Null
+          Copy-Item (Join-Path $stage "Installer\Install.exe") (Join-Path $root "ComunicadorInterno\Install.exe") -Force
+          Copy-Item (Join-Path $stage "AdminSimpleInstaller\InstallAdminSimple.exe") (Join-Path $root "ComunicadorInterno\InstallAdminSimple.exe") -Force
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Comunicador Interno ${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          files: |
+            ComunicadorInterno/Install.exe
+            ComunicadorInterno/InstallAdminSimple.exe
+
+      - name: Register releases on LAN server
+        shell: pwsh
+        env:
+          SERVER_URL: ${{ secrets.COMUNICADOR_ADVERTISE_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SERVER_URL)) {
+            Write-Host "Secret COMUNICADOR_ADVERTISE_URL vazio — skip register."
+            exit 0
+          }
+          $ver = "${{ steps.ver.outputs.version }}"
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $repo = $env:GITHUB_REPOSITORY
+          $packageUrl = "https://github.com/$repo/releases/download/$tag/Install.exe"
+          $payloadDir = Join-Path $PWD "src\ComunicadorInterno.Installer\payload"
+          $base = $env:SERVER_URL.TrimEnd('/')
+
+          foreach ($app in @('client', 'admin', 'admin-simple')) {
+            $file = switch ($app) {
+              'client' { 'ComunicadorInterno.Client.exe' }
+              'admin' { 'ComunicadorInterno.Admin.exe' }
+              default { 'ComunicadorInterno.AdminSimple.exe' }
+            }
+            $payload = Join-Path $payloadDir $file
+            $sha = if (Test-Path $payload) { (Get-FileHash $payload -Algorithm SHA256).Hash } else { '' }
+            $body = @{ app = $app; version = $ver; packagePath = $packageUrl; packageSha256 = $sha } | ConvertTo-Json
+            try {
+              Invoke-RestMethod -Method Put -Uri "$base/api/releases" `
+                -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 30 | Out-Null
+              Write-Host "registered $app → $packageUrl"
+            }
+            catch {
+              Write-Warning "register $app failed: $($_.Exception.Message)"
+            }
+          }
+
+          $install = Join-Path $PWD "ComunicadorInterno\Install.exe"
+          if (Test-Path $install) {
+            try {
+              Invoke-WebRequest -Method Put -Uri "$base/api/releases/install-package" `
+                -InFile $install -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
+              Write-Host "install-package uploaded (fallback)"
+            }
+            catch {
+              Write-Warning "install-package upload failed: $($_.Exception.Message)"
+            }
+          }

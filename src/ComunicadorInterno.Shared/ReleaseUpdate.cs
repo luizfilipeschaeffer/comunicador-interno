@@ -6,7 +6,7 @@ namespace ComunicadorInterno.Shared;
 /// </summary>
 public static class ReleaseUpdate
 {
-    public static string CanonicalInstallPackagePath => SilentInstallUpdate.ShareInstallExePath;
+    public static string CanonicalInstallPackagePath => SilentInstallUpdate.LatestReleaseDownloadUrl;
 
     public static bool LocalNeedsUpdate(
         AppReleaseDto? release,
@@ -32,8 +32,10 @@ public static class ReleaseUpdate
             var release = await hub.GetReleaseAsync(app, ct);
             if (!LocalNeedsUpdate(release))
                 return false;
-            // SYSTEM sem SMB: TryStart refresca via HTTP do ServerUrl do hub
-            return SilentInstallUpdate.TryStart(app, serverUrl: hub.ServerUrl);
+            return SilentInstallUpdate.TryStart(
+                app,
+                hintPackagePath: release?.PackagePath,
+                serverUrl: hub.ServerUrl);
         }
         catch
         {
