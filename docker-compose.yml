@@ -44,6 +44,22 @@ services:
       # host network → porta publicada no host (default 5433)
       COMUNICADOR_DATABASE_URL: ${COMUNICADOR_DATABASE_URL:-Host=127.0.0.1;Port=5433;Database=comunicador;Username=comunicador;Password=comunicador}
 
+  # Reinicia o server todo dia às 3h (America/Sao_Paulo). Precisa do socket do Docker no host.
+  stack-scheduler:
+    image: docker:cli
+    container_name: comunicador-scheduler
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        apk add --no-cache tzdata
+        echo "0 3 * * * /usr/local/bin/docker restart comunicador-server" > /etc/crontabs/root
+        crond -f -l 2
+
 volumes:
   comunicador-data:
   comunicador-pg:
