@@ -11,8 +11,18 @@ public static class CallAlertPresenter
 
     public static bool HasOpenAlerts => Volatile.Read(ref _openCount) > 0;
 
-    public static void Show(CallEventDto call, Action<string> onResponded)
+    /// <summary>
+    /// Abre o alerta em todas as telas. Retorna false se essa call já está na tela (reentrega).
+    /// Se falhar ao abrir, fecha o que abriu e relança — o chamador não confirma "entregue".
+    /// </summary>
+    public static bool Show(CallEventDto call, Action<string> onResponded)
     {
+        lock (Gate)
+        {
+            if (Dismissers.ContainsKey(call.CallId))
+                return false;
+        }
+
         var windows = new List<CallOverlayWindow>();
         var done = false;
         Interlocked.Increment(ref _openCount);
@@ -37,12 +47,25 @@ public static class CallAlertPresenter
 
         lock (Gate) Dismissers[call.CallId] = CloseAll;
 
-        foreach (var screen in Forms.Screen.AllScreens)
+        try
         {
-            var window = new CallOverlayWindow(call, screen, Respond);
-            windows.Add(window);
-            window.Show();
+            foreach (var screen in Forms.Screen.AllScreens)
+            {
+                var window = new CallOverlayWindow(call, screen, Respond);
+                windows.Add(window);
+                window.Show();
+            }
+
+            if (windows.Count == 0)
+                throw new InvalidOperationException("Nenhuma tela disponível para exibir o alerta.");
         }
+        catch
+        {
+            CloseAll();
+            throw;
+        }
+
+        return true;
     }
 
     public static void Dismiss(int callId)

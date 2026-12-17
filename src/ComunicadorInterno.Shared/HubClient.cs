@@ -33,60 +33,98 @@ public sealed class HubClient : IAsyncDisposable
     public event Action<UpdateAvailableDto>? UpdateAvailable;
     public event Action<int>? PersonRemoved;
 
+    /// <summary>
+    /// Opcional: disponibilidade atual (ex. sessão desbloqueada). Quando definido, o re-Join após
+    /// reconexão usa o valor de agora — não o último reportado, que pode ter ficado velho se o
+    /// desbloqueio aconteceu enquanto o hub reconectava.
+    /// </summary>
+    public Func<bool>? AvailabilityProvider { get; set; }
+
+    /// <summary>Último valor de disponibilidade enviado ao servidor.</summary>
+    public bool LastReportedAvailable => _available;
+
     public async Task ConnectAsync(string httpBaseUrl, CancellationToken ct = default)
     {
         await DisposeAsync();
         ServerUrl = httpBaseUrl.TrimEnd('/');
         var hubUrl = ServerUrl + AppConstants.HubPath;
 
-        _hub = new HubConnectionBuilder()
+        var hub = new HubConnectionBuilder()
             .WithUrl(hubUrl)
             .WithAutomaticReconnect()
             .Build();
+        _hub = hub;
 
-        _hub.On<CallEventDto>(HubEvents.IncomingCall, e => IncomingCall?.Invoke(e));
-        _hub.On<CallStatusDto>(HubEvents.CallStatusChanged, e => CallStatusChanged?.Invoke(e));
-        _hub.On<int>(HubEvents.CallDismissed, id => CallDismissed?.Invoke(id));
-        _hub.On<PersonDto>(HubEvents.PersonUpserted, e =>
+        // Eventos de conexão de uma instância já descartada (DisposeAsync/ConnectAsync) são ignorados:
+        // o Closed dela chegava depois e reiniciava/cancelava o loop de conexão do agente.
+        bool IsCurrent() => ReferenceEquals(_hub, hub);
+
+        hub.On<CallEventDto>(HubEvents.IncomingCall, e => IncomingCall?.Invoke(e));
+        hub.On<CallStatusDto>(HubEvents.CallStatusChanged, e => CallStatusChanged?.Invoke(e));
+        hub.On<int>(HubEvents.CallDismissed, id => CallDismissed?.Invoke(id));
+        hub.On<PersonDto>(HubEvents.PersonUpserted, e =>
         {
             if (Me is not null && Me.Id == e.Id)
                 Me = e;
             PersonUpserted?.Invoke(e);
         });
-        _hub.On<int, bool>(HubEvents.PresenceChanged, (id, online) => PresenceChanged?.Invoke(id, online));
-        _hub.On<List<PersonDto>>(HubEvents.PeopleSnapshot, list => PeopleSnapshot?.Invoke(list));
-        _hub.On<UpdateAvailableDto>(HubEvents.UpdateAvailable, u => UpdateAvailable?.Invoke(u));
-        _hub.On<int>(HubEvents.PersonRemoved, id => PersonRemoved?.Invoke(id));
+        hub.On<int, bool>(HubEvents.PresenceChanged, (id, online) => PresenceChanged?.Invoke(id, online));
+        hub.On<List<PersonDto>>(HubEvents.PeopleSnapshot, list => PeopleSnapshot?.Invoke(list));
+        hub.On<UpdateAvailableDto>(HubEvents.UpdateAvailable, u => UpdateAvailable?.Invoke(u));
+        hub.On<int>(HubEvents.PersonRemoved, id => PersonRemoved?.Invoke(id));
 
-        _hub.Reconnecting += _ =>
+        hub.Reconnecting += _ =>
         {
+            if (!IsCurrent()) return Task.CompletedTask;
             ConnectionStateChanged?.Invoke("reconectando");
             return Task.CompletedTask;
         };
-        _hub.Reconnected += async _ =>
+        hub.Reconnected += async _ =>
         {
+            if (!IsCurrent()) return;
             ConnectionStateChanged?.Invoke("conectado");
             AppFileLog.Info(LogApp, $"hub reconnected me={Me?.Id} machine={_machineId}");
-            if (Me is not null)
+            if (Me is null)
+                return;
+
+            var available = CurrentAvailability();
+            Exception? last = null;
+            for (var attempt = 1; attempt <= 3 && IsCurrent(); attempt++)
             {
                 try
                 {
-                    await JoinAsync(Me.Id, _appVersion, _available, _machineId, _machineGuid);
+                    await JoinAsync(Me.Id, _appVersion, available, _machineId, _machineGuid);
+                    return;
                 }
                 catch (Exception ex)
                 {
-                    AppFileLog.Warn(LogApp, "hub re-join failed: " + ex.Message);
+                    last = ex;
+                    AppFileLog.Warn(LogApp, $"hub re-join failed attempt={attempt}: {ex.Message}");
+                    await Task.Delay(TimeSpan.FromSeconds(2 * attempt));
                 }
             }
+
+            // Conectado mas fora do grupo person:{id} = não recebe mensagens. Derruba a conexão
+            // para o dono (loop de conexão) refazer o registro completo.
+            if (IsCurrent())
+            {
+                AppFileLog.Error(LogApp, "hub re-join gave up — forcing reconnect: " + last?.Message);
+                var stopTask = Task.Run(async () =>
+                {
+                    try { await hub.StopAsync(); }
+                    catch { /* ignore */ }
+                });
+            }
         };
-        _hub.Closed += _ =>
+        hub.Closed += _ =>
         {
+            if (!IsCurrent()) return Task.CompletedTask;
             ConnectionStateChanged?.Invoke("desconectado");
             AppFileLog.Warn(LogApp, "hub closed");
             return Task.CompletedTask;
         };
 
-        await _hub.StartAsync(ct);
+        await hub.StartAsync(ct);
         ConnectionStateChanged?.Invoke("conectado");
         AppFileLog.Info(LogApp, $"hub connect ok url={ServerUrl}");
     }
@@ -430,6 +468,14 @@ public sealed class HubClient : IAsyncDisposable
         return list ?? [];
     }
 
+    private bool CurrentAvailability()
+    {
+        if (AvailabilityProvider is null)
+            return _available;
+        try { return AvailabilityProvider(); }
+        catch { return _available; }
+    }
+
     private void EnsureHub()
     {
         if (_hub is null || _hub.State != HubConnectionState.Connected)
@@ -439,10 +485,10 @@ public sealed class HubClient : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Me = null;
-        if (_hub is not null)
-        {
-            await _hub.DisposeAsync();
-            _hub = null;
-        }
+        // Zera antes de descartar: o Closed dessa instância passa a ser ignorado (IsCurrent == false).
+        var hub = _hub;
+        _hub = null;
+        if (hub is not null)
+            await hub.DisposeAsync();
     }
 }

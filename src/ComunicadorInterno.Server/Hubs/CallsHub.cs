@@ -330,6 +330,13 @@ public class CallsHub(
         var people = await SnapshotAsync();
         await Clients.Caller.SendAsync(HubEvents.PeopleSnapshot, people);
 
+        // Reentrega call que caiu numa janela offline/reconexão (só clients; Admin não recebe calls).
+        if (!person.Sector.IsAdmin)
+        {
+            try { await RedeliverPendingAsync(personId); }
+            catch (Exception ex) { AppFileLog.Warn("Server", $"redeliver fail personId={personId}: {ex.Message}"); }
+        }
+
         // Update automático do client NÃO roda no Join — tarefa --check-update / force Admin.
     }
 
@@ -676,18 +683,59 @@ public class CallsHub(
             var offline = new CallStatusDto(call.Id, to.Id, "offline", null, null, null, call.SentAt, title);
             await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, offline);
         }
-        else if (!presence.IsAvailable(to.Id))
-        {
-            var unavailable = new CallStatusDto(
-                call.Id, to.Id, "unavailable", null, null, null, call.SentAt, title);
-            await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, unavailable);
-        }
         else
         {
+            if (!presence.IsAvailable(to.Id))
+            {
+                var unavailable = new CallStatusDto(
+                    call.Id, to.Id, "unavailable", null, null, null, call.SentAt, title);
+                await Clients.Group(GroupFor(from.Id)).SendAsync(HubEvents.CallStatusChanged, unavailable);
+            }
+
+            // Entrega mesmo "indisponível": o flag pode estar desatualizado (desbloqueio durante
+            // reconexão) e, se a tela estiver bloqueada, o alerta aguarda o desbloqueio.
+            // A conexão do serviço (Session 0) não trata IncomingCall — sem efeito lá.
             await Clients.Group(GroupFor(to.Id)).SendAsync(HubEvents.IncomingCall, evt);
         }
 
         return evt;
+    }
+
+    /// <summary>Janela para reentregar call aberta que nunca chegou ao agente (offline / queda).</summary>
+    private static readonly TimeSpan RedeliverWindow = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Reentrega à conexão que acabou de entrar a call raiz aberta e ainda não entregue.
+    /// Só DeliveredAt == null: evita duplicar overlay já exibido antes da queda.
+    /// </summary>
+    private async Task RedeliverPendingAsync(int personId)
+    {
+        var since = DateTimeOffset.UtcNow - RedeliverWindow;
+        var pending = await db.Calls.AsNoTracking()
+            .Include(c => c.FromPerson)
+            .Where(c => c.ToPersonId == personId
+                        && c.ParentCallId == null
+                        && c.SeenAt == null
+                        && c.DeliveredAt == null
+                        && c.SentAt >= since)
+            .OrderByDescending(c => c.SentAt)
+            .FirstOrDefaultAsync();
+        if (pending is null)
+            return;
+
+        var evt = new CallEventDto(
+            pending.Id,
+            pending.FromPersonId,
+            pending.FromPerson.FullName,
+            pending.ToPersonId,
+            pending.MessageTitle,
+            pending.MessageBody,
+            pending.BackgroundHex,
+            DbSeed.ParseResponses(pending.ResponsesJson),
+            pending.SentAt);
+
+        AppFileLog.Info("Server", $"redeliver callId={pending.Id} toPersonId={personId} conn={Context.ConnectionId}");
+        await Clients.Caller.SendAsync(HubEvents.IncomingCall, evt);
     }
 
     public async Task AckCall(AckCallRequest request)

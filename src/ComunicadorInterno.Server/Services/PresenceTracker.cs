@@ -1,137 +1,162 @@
-using System.Collections.Concurrent;
-
 namespace ComunicadorInterno.Server.Services;
 
+/// <summary>
+/// Presença em memória. Um lock único protege todos os mapas: antes, SetOnline/SetOffline
+/// concorrentes (reconexão) podiam adicionar a conexão a um set já removido do dicionário,
+/// deixando a pessoa "offline" estando conectada.
+/// </summary>
 public sealed class PresenceTracker
 {
+    private readonly object _gate = new();
+
     // personId -> connection ids
-    private readonly ConcurrentDictionary<int, HashSet<string>> _online = new();
-    private readonly ConcurrentDictionary<string, int> _connectionPerson = new();
-    private readonly ConcurrentDictionary<string, bool> _connectionAvailable = new();
-    private readonly ConcurrentDictionary<string, string> _connectionMac = new();
-    private readonly ConcurrentDictionary<int, string> _appVersions = new();
-    private readonly ConcurrentDictionary<int, (string State, DateTimeOffset Since)> _updateStates = new();
+    private readonly Dictionary<int, HashSet<string>> _online = new();
+    private readonly Dictionary<string, int> _connectionPerson = new();
+    private readonly Dictionary<string, bool> _connectionAvailable = new();
+    private readonly Dictionary<string, string> _connectionMac = new();
+    private readonly Dictionary<int, string> _appVersions = new();
+    private readonly Dictionary<int, (string State, DateTimeOffset Since)> _updateStates = new();
 
     // Se "updating" ficou órfão (agente morreu), some rápido do Admin — evita oscilar com Online
     private static readonly TimeSpan UpdatingExpire = TimeSpan.FromMinutes(2);
 
     public void SetOnline(int personId, string connectionId, bool available = true, string? rawMac = null)
     {
-        _connectionPerson[connectionId] = personId;
-        _connectionAvailable[connectionId] = available;
-        if (!string.IsNullOrWhiteSpace(rawMac))
-            _connectionMac[connectionId] = rawMac.Trim().ToUpperInvariant();
-        else
-            _connectionMac.TryRemove(connectionId, out _);
+        lock (_gate)
+        {
+            // Conexão reaproveitada para outra pessoa: tira do set antigo
+            if (_connectionPerson.TryGetValue(connectionId, out var previous) && previous != personId)
+                RemoveFromSet(previous, connectionId);
 
-        _online.AddOrUpdate(
-            personId,
-            _ => [connectionId],
-            (_, set) =>
-            {
-                lock (set) set.Add(connectionId);
-                return set;
-            });
-        // Voltou online: limpa só "updating" órfão (mantém "outdated" para o Admin ver)
-        if (_updateStates.TryGetValue(personId, out var entry) && entry.State == "updating")
-            _updateStates.TryRemove(personId, out _);
+            _connectionPerson[connectionId] = personId;
+            _connectionAvailable[connectionId] = available;
+            if (!string.IsNullOrWhiteSpace(rawMac))
+                _connectionMac[connectionId] = rawMac.Trim().ToUpperInvariant();
+            else
+                _connectionMac.Remove(connectionId);
+
+            if (!_online.TryGetValue(personId, out var set))
+                _online[personId] = set = [];
+            set.Add(connectionId);
+
+            // Voltou online: limpa só "updating" órfão (mantém "outdated" para o Admin ver)
+            if (_updateStates.TryGetValue(personId, out var entry) && entry.State == "updating")
+                _updateStates.Remove(personId);
+        }
     }
 
     public void SetAvailability(string connectionId, bool available)
     {
-        if (!_connectionPerson.ContainsKey(connectionId))
-            return;
-        _connectionAvailable[connectionId] = available;
+        lock (_gate)
+        {
+            if (_connectionPerson.ContainsKey(connectionId))
+                _connectionAvailable[connectionId] = available;
+        }
     }
 
     public int? SetOffline(string connectionId)
     {
-        _connectionAvailable.TryRemove(connectionId, out _);
-        _connectionMac.TryRemove(connectionId, out _);
-        if (!_connectionPerson.TryRemove(connectionId, out var personId))
-            return null;
-
-        if (_online.TryGetValue(personId, out var set))
+        lock (_gate)
         {
-            lock (set)
-            {
-                set.Remove(connectionId);
-                if (set.Count == 0)
-                    _online.TryRemove(personId, out _);
-            }
+            _connectionAvailable.Remove(connectionId);
+            _connectionMac.Remove(connectionId);
+            if (!_connectionPerson.Remove(connectionId, out var personId))
+                return null;
+            RemoveFromSet(personId, connectionId);
+            return personId;
         }
-
-        return personId;
     }
 
-    public bool IsOnline(int personId) =>
-        _online.TryGetValue(personId, out var set) && set.Count > 0;
+    private void RemoveFromSet(int personId, string connectionId)
+    {
+        if (!_online.TryGetValue(personId, out var set))
+            return;
+        set.Remove(connectionId);
+        if (set.Count == 0)
+            _online.Remove(personId);
+    }
+
+    public bool IsOnline(int personId)
+    {
+        lock (_gate)
+            return _online.TryGetValue(personId, out var set) && set.Count > 0;
+    }
 
     public bool IsAvailable(int personId)
     {
-        if (!_online.TryGetValue(personId, out var set))
-            return false;
-        lock (set)
+        lock (_gate)
         {
+            if (!_online.TryGetValue(personId, out var set))
+                return false;
             foreach (var connectionId in set)
             {
                 if (_connectionAvailable.TryGetValue(connectionId, out var available) && available)
                     return true;
             }
+            return false;
         }
-
-        return false;
     }
 
     public void SetAppVersion(int personId, string? version)
     {
-        if (string.IsNullOrWhiteSpace(version))
-            _appVersions.TryRemove(personId, out _);
-        else
-            _appVersions[personId] = version.Trim();
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(version))
+                _appVersions.Remove(personId);
+            else
+                _appVersions[personId] = version.Trim();
+        }
     }
 
-    public string? GetAppVersion(int personId) =>
-        _appVersions.TryGetValue(personId, out var v) ? v : null;
+    public string? GetAppVersion(int personId)
+    {
+        lock (_gate)
+            return _appVersions.TryGetValue(personId, out var v) ? v : null;
+    }
 
     public void ForceOffline(int personId)
     {
-        if (!_online.TryRemove(personId, out var set))
-            return;
-        lock (set)
+        lock (_gate)
         {
+            if (!_online.Remove(personId, out var set))
+                return;
             foreach (var connectionId in set)
             {
-                _connectionPerson.TryRemove(connectionId, out _);
-                _connectionAvailable.TryRemove(connectionId, out _);
-                _connectionMac.TryRemove(connectionId, out _);
+                _connectionPerson.Remove(connectionId);
+                _connectionAvailable.Remove(connectionId);
+                _connectionMac.Remove(connectionId);
             }
-            set.Clear();
         }
     }
 
     public void SetUpdateState(int personId, string? state)
     {
-        if (string.IsNullOrWhiteSpace(state) || state.Equals("ok", StringComparison.OrdinalIgnoreCase))
-            _updateStates.TryRemove(personId, out _);
-        else
-            _updateStates[personId] = (state.Trim().ToLowerInvariant(), DateTimeOffset.UtcNow);
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(state) || state.Equals("ok", StringComparison.OrdinalIgnoreCase))
+                _updateStates.Remove(personId);
+            else
+                _updateStates[personId] = (state.Trim().ToLowerInvariant(), DateTimeOffset.UtcNow);
+        }
     }
 
     public string GetUpdateState(int personId)
     {
-        if (!_updateStates.TryGetValue(personId, out var entry))
-            return "ok";
-
-        if (entry.State == "updating" &&
-            DateTimeOffset.UtcNow - entry.Since > UpdatingExpire)
+        lock (_gate)
         {
-            // Expira: update travou (pending loop, serviço parado, etc.)
-            _updateStates[personId] = ("failed", DateTimeOffset.UtcNow);
-            return "failed";
-        }
+            if (!_updateStates.TryGetValue(personId, out var entry))
+                return "ok";
 
-        return entry.State;
+            if (entry.State == "updating" &&
+                DateTimeOffset.UtcNow - entry.Since > UpdatingExpire)
+            {
+                // Expira: update travou (pending loop, serviço parado, etc.)
+                _updateStates[personId] = ("failed", DateTimeOffset.UtcNow);
+                return "failed";
+            }
+
+            return entry.State;
+        }
     }
 
     /// <summary>
@@ -140,26 +165,23 @@ public sealed class PresenceTracker
     /// </summary>
     public IReadOnlyList<int> SweepExpiredUpdating()
     {
-        var now = DateTimeOffset.UtcNow;
-        var flipped = new List<int>();
-        foreach (var kv in _updateStates)
+        lock (_gate)
         {
-            if (kv.Value.State != "updating")
-                continue;
-            if (now - kv.Value.Since <= UpdatingExpire)
-                continue;
-            _updateStates[kv.Key] = ("failed", now);
-            flipped.Add(kv.Key);
+            var now = DateTimeOffset.UtcNow;
+            var flipped = _updateStates
+                .Where(kv => kv.Value.State == "updating" && now - kv.Value.Since > UpdatingExpire)
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var id in flipped)
+                _updateStates[id] = ("failed", now);
+            return flipped;
         }
-        return flipped;
     }
 
     public IReadOnlyCollection<string> GetConnections(int personId)
     {
-        if (!_online.TryGetValue(personId, out var set))
-            return [];
-        lock (set)
-            return set.ToList();
+        lock (_gate)
+            return _online.TryGetValue(personId, out var set) ? set.ToList() : [];
     }
 
     /// <summary>
@@ -169,12 +191,12 @@ public sealed class PresenceTracker
         int personId, string rawMac, string? exceptConnectionId = null)
     {
         var mac = (rawMac ?? "").Trim().ToUpperInvariant();
-        if (!_online.TryGetValue(personId, out var set))
-            return [];
-
-        var result = new List<string>();
-        lock (set)
+        lock (_gate)
         {
+            if (!_online.TryGetValue(personId, out var set))
+                return [];
+
+            var result = new List<string>();
             foreach (var connectionId in set)
             {
                 if (exceptConnectionId is not null
@@ -185,10 +207,13 @@ public sealed class PresenceTracker
                     || !string.Equals(other, mac, StringComparison.OrdinalIgnoreCase))
                     result.Add(connectionId);
             }
+            return result;
         }
-
-        return result;
     }
 
-    public HashSet<int> OnlinePersonIds() => _online.Keys.ToHashSet();
+    public HashSet<int> OnlinePersonIds()
+    {
+        lock (_gate)
+            return _online.Keys.ToHashSet();
+    }
 }
