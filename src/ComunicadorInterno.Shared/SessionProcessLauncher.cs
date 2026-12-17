@@ -2,12 +2,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace ComunicadorInterno.Client;
+namespace ComunicadorInterno.Shared;
 
 /// <summary>
-/// Lança o agente WPF na sessão interativa do console (serviço em Session 0 não mostra UI).
+/// Lança processos na sessão interativa do console a partir do SYSTEM (Session 0 não mostra UI).
+/// Usado pelo serviço do Client e pelo Install.exe quiet (tarefa SYSTEM).
 /// </summary>
-internal static class SessionProcessLauncher
+public static class SessionProcessLauncher
 {
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     private const uint CREATE_NO_WINDOW = 0x08000000;
@@ -135,7 +136,11 @@ internal static class SessionProcessLauncher
         }
     }
 
-    public static bool TryLaunchAgent(string exePath, out int processId, out string error)
+    public static bool TryLaunchAgent(string exePath, out int processId, out string error) =>
+        TryLaunchInActiveSession(exePath, "--agent", out processId, out error);
+
+    /// <summary>Inicia exePath com o token do usuário da sessão ativa (requer SYSTEM).</summary>
+    public static bool TryLaunchInActiveSession(string exePath, string? arguments, out int processId, out string error)
     {
         processId = 0;
         error = "";
@@ -179,7 +184,7 @@ internal static class SessionProcessLauncher
                         dwFlags = 0x00000001, // STARTF_USESHOWWINDOW
                         wShowWindow = SW_HIDE
                     };
-                    var cmd = $"\"{exePath}\" --agent";
+                    var cmd = string.IsNullOrWhiteSpace(arguments) ? $"\"{exePath}\"" : $"\"{exePath}\" {arguments}";
                     var created = CreateProcessAsUser(
                         primaryToken,
                         null,

@@ -76,6 +76,8 @@ internal sealed class ServicePresenceLoop : IDisposable
         }
 
         await using var hub = new HubClient { LogApp = LogApp };
+        // Serviço é SYSTEM: é ele quem reage ao anúncio de release (o agente do usuário não pode instalar).
+        hub.UpdateAvailable += ServiceUpdateTrigger.OnUpdateAvailable;
         using var discovery = new LanDiscoveryListener();
 
         while (!ct.IsCancellationRequested)
@@ -161,9 +163,17 @@ internal sealed class ServicePresenceLoop : IDisposable
                 AppFileLog.Info(LogApp,
                     $"service online personId={me?.Id} name={me?.FullName} machine={machineId} url={url}");
 
-                // Mantém conexão viva até cancelar / desconectar
+                // Mantém conexão viva até cancelar / desconectar; checa update a cada 10 min.
+                var nextUpdateCheck = DateTime.UtcNow;
                 while (!ct.IsCancellationRequested && hub.IsConnected)
+                {
+                    if (DateTime.UtcNow >= nextUpdateCheck)
+                    {
+                        nextUpdateCheck = DateTime.UtcNow.AddMinutes(10);
+                        await ServiceUpdateTrigger.CheckAsync(url, ct);
+                    }
                     await Task.Delay(2000, ct);
+                }
 
                 AppFileLog.Warn(LogApp, "service hub disconnected — retry");
                 if (ct.IsCancellationRequested)

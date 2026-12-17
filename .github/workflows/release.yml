@@ -105,6 +105,7 @@ jobs:
         shell: pwsh
         env:
           SERVER_URL: ${{ secrets.COMUNICADOR_ADVERTISE_URL }}
+          RELEASE_TOKEN: ${{ secrets.COMUNICADOR_RELEASE_TOKEN }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:SERVER_URL)) {
             Write-Host "Secret COMUNICADOR_ADVERTISE_URL vazio — skip register."
@@ -116,6 +117,10 @@ jobs:
           $packageUrl = "https://github.com/$repo/releases/download/$tag/Install.exe"
           $payloadDir = Join-Path $PWD "src\ComunicadorInterno.Installer\payload"
           $base = $env:SERVER_URL.TrimEnd('/')
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_TOKEN)) {
+            Write-Warning "Secret COMUNICADOR_RELEASE_TOKEN vazio — server recusa o registro (401/503)."
+          }
+          $headers = @{ 'X-Release-Token' = $env:RELEASE_TOKEN }
 
           foreach ($app in @('client', 'admin', 'admin-simple')) {
             $file = switch ($app) {
@@ -127,7 +132,7 @@ jobs:
             $sha = if (Test-Path $payload) { (Get-FileHash $payload -Algorithm SHA256).Hash } else { '' }
             $body = @{ app = $app; version = $ver; packagePath = $packageUrl; packageSha256 = $sha } | ConvertTo-Json
             try {
-              Invoke-RestMethod -Method Put -Uri "$base/api/releases" `
+              Invoke-RestMethod -Method Put -Uri "$base/api/releases" -Headers $headers `
                 -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 30 | Out-Null
               Write-Host "registered $app → $packageUrl"
             }
@@ -139,9 +144,11 @@ jobs:
           $install = Join-Path $PWD "ComunicadorInterno\Install.exe"
           if (Test-Path $install) {
             try {
-              Invoke-WebRequest -Method Put -Uri "$base/api/releases/install-package" `
+              # Upload com versão = gatilho do update automático da frota (broadcast no server).
+              $uploadHeaders = @{ 'X-Release-Token' = $env:RELEASE_TOKEN; 'X-Release-Version' = $ver }
+              Invoke-WebRequest -Method Put -Uri "$base/api/releases/install-package" -Headers $uploadHeaders `
                 -InFile $install -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
-              Write-Host "install-package uploaded (fallback)"
+              Write-Host "install-package uploaded → frota notificada"
             }
             catch {
               Write-Warning "install-package upload failed: $($_.Exception.Message)"

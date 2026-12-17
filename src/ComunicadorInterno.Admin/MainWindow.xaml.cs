@@ -52,6 +52,12 @@ public partial class MainWindow : Window
         _hub.IncomingCall += OnIncomingCall;
         _hub.CallDismissed += OnCallDismissed;
         _hub.CallStatusChanged += OnCallStatus;
+        // Release novo anunciado pelo server: dispara a tarefa SYSTEM (ela baixa e aplica).
+        _hub.UpdateAvailable += u =>
+        {
+            if (AppVersion.IsNewer(u.Version, AppVersion.Current))
+                _ = AdminSilentUpdater.TryUpdateAsync(_hub);
+        };
         _hub.PersonUpserted += OnPersonUpserted;
         _hub.PresenceChanged += OnPresence;
         _hub.PersonRemoved += OnPersonRemoved;

@@ -1,3 +1,4 @@
+using System.IO;
 using ComunicadorInterno.Shared;
 using Forms = System.Windows.Forms;
 
@@ -26,6 +27,7 @@ public static class CallAlertPresenter
         var windows = new List<CallOverlayWindow>();
         var done = false;
         Interlocked.Increment(ref _openCount);
+        UpdateAlertFlag();
 
         void CloseAll()
         {
@@ -37,6 +39,7 @@ public static class CallAlertPresenter
                 try { w.Close(); } catch { /* ignore */ }
             }
             Interlocked.Decrement(ref _openCount);
+            UpdateAlertFlag();
         }
 
         void Respond(string response)
@@ -66,6 +69,23 @@ public static class CallAlertPresenter
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// incoming\alert-open.flag existe enquanto há alerta na tela: o update SYSTEM espera
+    /// (máx. 5 min) para não matar o agente com mensagem sem resposta.
+    /// </summary>
+    private static void UpdateAlertFlag()
+    {
+        try
+        {
+            var flag = Path.Combine(ClientServiceConstants.IncomingDir, "alert-open.flag");
+            if (HasOpenAlerts)
+                File.WriteAllText(flag, DateTimeOffset.UtcNow.ToString("O"));
+            else if (File.Exists(flag))
+                File.Delete(flag);
+        }
+        catch { /* best-effort: sem flag o update só não espera */ }
     }
 
     public static void Dismiss(int callId)

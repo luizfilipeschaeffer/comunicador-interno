@@ -33,6 +33,11 @@ public static class ReleaseUpdate
     {
         try
         {
+            // Server LAN primeiro: é o que o self-refresh SYSTEM usa e não depende de internet.
+            var lan = await SilentInstallUpdate.TryGetServerInstallInfoAsync(hub?.ServerUrl, ct);
+            if (lan is not null && AppVersion.IsNewer(lan.Version, AppVersion.Current))
+                return SilentInstallUpdate.TryStart(app, serverUrl: hub?.ServerUrl);
+
             var latest = await GitHubRelease.TryGetLatestAsync(ct);
             if (GitHubRelease.LocalNeedsUpdate(latest))
             {

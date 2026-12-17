@@ -5,7 +5,8 @@ namespace ComunicadorInterno.Shared;
 /// <summary>Consulta releases públicos do GitHub (sem token).</summary>
 public static class GitHubRelease
 {
-    public sealed record LatestInfo(string Version, string Tag, string InstallDownloadUrl);
+    /// <param name="Sha256">Digest do asset (GitHub "digest": "sha256:…"), quando disponível.</param>
+    public sealed record LatestInfo(string Version, string Tag, string InstallDownloadUrl, string? Sha256 = null);
 
     public static async Task<LatestInfo?> TryGetLatestAsync(CancellationToken ct = default)
     {
@@ -34,6 +35,7 @@ public static class GitHubRelease
 
             var assetName = SilentInstallUpdate.ReleaseAssetName;
             var downloadUrl = SilentInstallUpdate.LatestReleaseDownloadUrl;
+            string? sha256 = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (var asset in assets.EnumerateArray())
@@ -45,12 +47,18 @@ public static class GitHubRelease
                     if (!string.IsNullOrWhiteSpace(url))
                     {
                         downloadUrl = url.Trim();
+                        var digest = asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String
+                            ? d.GetString()
+                            : null;
+                        if (!string.IsNullOrWhiteSpace(digest)
+                            && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                            sha256 = digest["sha256:".Length..].Trim().ToUpperInvariant();
                         break;
                     }
                 }
             }
 
-            return new LatestInfo(version, tag.Trim(), downloadUrl);
+            return new LatestInfo(version, tag.Trim(), downloadUrl, sha256);
         }
         catch
         {

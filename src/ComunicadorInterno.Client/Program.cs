@@ -27,6 +27,9 @@ public static class Program
 
         // Auto-cura: se o serviço antigo travou em pending.json (>3 min), apaga e segue.
         ClientUpdateApplier.ClearStuckPendingFromAgent();
+        // Flag de alerta aberto de um agente que morreu não pode atrasar updates.
+        try { File.Delete(Path.Combine(ClientServiceConstants.IncomingDir, "alert-open.flag")); }
+        catch { /* ignore */ }
         // Best-effort: se o agente sobe com binário novo e ainda não há serviço (sem admin falha ok).
         try { ClientPresenceBootstrap.EnsureAll(); } catch { /* ignore */ }
 

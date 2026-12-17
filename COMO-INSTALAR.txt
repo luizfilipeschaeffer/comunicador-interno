@@ -13,4 +13,18 @@ Após instalar, o produto aparece em Arquivos e Programas / Aplicativos instalad
 Releases:
   Install.exe              → instalação / update quiet (Client + Admin + AdminSimple)
   InstallAdminSimple.exe   → só AdminSimple
-  Atualização automática: clients baixam Install.exe do GitHub Releases via HTTPS.
+  Atualização automática (Client, Admin e AdminSimple), sem UAC:
+    - A tarefa SYSTEM "ComunicadorInternoQuietUpdate-all" (a cada 30 min e no boot) baixa o
+      Install.exe mais novo (server LAN, ou GitHub como fallback), confere o SHA256 e aplica.
+    - Ao publicar (publish.ps1 / GitHub Actions), o upload do Install.exe no server avisa a frota;
+      o serviço de cada PC dispara o update em até ~90 s.
+    - Logs: C:\ProgramData\ComunicadorInterno\Installer\logs (procure "self-refresh" e "quiet update").
+
+Publicar versão nova:
+  - O server precisa da variável COMUNICADOR_RELEASE_TOKEN (Portainer → Environment da stack).
+  - Use o mesmo valor no secret COMUNICADOR_RELEASE_TOKEN do GitHub Actions, ou em
+    $env:COMUNICADOR_RELEASE_TOKEN antes de rodar o publish.ps1.
+
+Migração única (PCs instalados até a versão 2026.12.04.x):
+  Essas versões não conseguem se atualizar sozinhas para a versão nova. Rode o Install.exe
+  novo UMA VEZ em cada PC (como administrador / UAC). Depois disso, os updates são automáticos.

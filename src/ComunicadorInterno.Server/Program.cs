@@ -2,7 +2,11 @@ using ComunicadorInterno.Server.Data;
 using ComunicadorInterno.Server.Hubs;
 using ComunicadorInterno.Server.Services;
 using ComunicadorInterno.Shared;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
 PersonMachine.SelfCheck();
 HardwareId.SelfCheck();
@@ -75,6 +79,21 @@ app.MapGet("/api/people", async (AppDbContext db, PresenceTracker presence) =>
 var packagesDir = Path.Combine(dataDir, "packages");
 Directory.CreateDirectory(packagesDir);
 var installPackagePath = Path.Combine(packagesDir, "Install.exe");
+var installPackageInfoPath = installPackagePath + ".json";
+
+// PUT de release dispara instalação como SYSTEM em toda a frota → exige token.
+var releaseToken = Environment.GetEnvironmentVariable("COMUNICADOR_RELEASE_TOKEN")?.Trim();
+if (string.IsNullOrWhiteSpace(releaseToken))
+    app.Logger.LogWarning("COMUNICADOR_RELEASE_TOKEN não configurado — PUT /api/releases* recusado (503).");
+
+IResult? RejectWithoutReleaseToken(HttpRequest request)
+{
+    if (string.IsNullOrWhiteSpace(releaseToken))
+        return Results.Problem("COMUNICADOR_RELEASE_TOKEN não configurado no servidor.", statusCode: 503);
+    var got = Encoding.UTF8.GetBytes(request.Headers["X-Release-Token"].ToString());
+    var expected = Encoding.UTF8.GetBytes(releaseToken);
+    return CryptographicOperations.FixedTimeEquals(got, expected) ? null : Results.Unauthorized();
+}
 
 app.MapGet("/api/releases/install-package", () =>
 {
@@ -83,8 +102,24 @@ app.MapGet("/api/releases/install-package", () =>
     return Results.File(installPackagePath, "application/octet-stream", fileDownloadName: "Install.exe");
 });
 
-app.MapPut("/api/releases/install-package", async (HttpRequest request) =>
+app.MapGet("/api/releases/install-package/info", () =>
 {
+    if (!File.Exists(installPackagePath) || !File.Exists(installPackageInfoPath))
+        return Results.NotFound();
+    var info = JsonSerializer.Deserialize<SilentInstallUpdate.InstallPackageInfo>(
+        File.ReadAllText(installPackageInfoPath), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    return info is null ? Results.NotFound() : Results.Ok(info);
+});
+
+app.MapPut("/api/releases/install-package", async (HttpRequest request, IHubContext<CallsHub> hub) =>
+{
+    if (RejectWithoutReleaseToken(request) is { } rejected)
+        return rejected;
+
+    var version = request.Headers["X-Release-Version"].ToString().Trim().TrimStart('v', 'V');
+    if (string.IsNullOrWhiteSpace(version))
+        return Results.BadRequest(new { error = "header X-Release-Version é obrigatório" });
+
     Directory.CreateDirectory(packagesDir);
     var tmp = installPackagePath + ".upload";
     try
@@ -93,11 +128,27 @@ app.MapPut("/api/releases/install-package", async (HttpRequest request) =>
             await request.Body.CopyToAsync(fs);
         if (new FileInfo(tmp).Length < 1024)
             return Results.BadRequest(new { error = "pacote vazio" });
+        string sha;
+        await using (var fs = File.OpenRead(tmp))
+            sha = Convert.ToHexString(await SHA256.HashDataAsync(fs));
+
         File.Copy(tmp, installPackagePath, overwrite: true);
+        var info = new SilentInstallUpdate.InstallPackageInfo(version, sha);
+        File.WriteAllText(installPackageInfoPath,
+            JsonSerializer.Serialize(info, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        // Avisa toda a frota: o serviço (SYSTEM) de cada PC dispara o quiet update com jitter.
+        // App "all": agentes antigos ignoram (só tratavam "client") — não geram falso "failed".
+        await hub.Clients.All.SendAsync(HubEvents.UpdateAvailable,
+            new UpdateAvailableDto("all", version, SilentInstallUpdate.InstallPackageApiPath, sha));
+        AppFileLog.Info("Server", $"install-package {version} sha={sha} publicado + broadcast UpdateAvailable");
+
         return Results.Ok(new
         {
             path = installPackagePath,
-            bytes = new FileInfo(installPackagePath).Length
+            bytes = new FileInfo(installPackagePath).Length,
+            version,
+            sha256 = sha
         });
     }
     finally
@@ -107,8 +158,11 @@ app.MapPut("/api/releases/install-package", async (HttpRequest request) =>
 });
 
 // packagePath = URL HTTPS do Install.exe no GitHub Releases (clients baixam direto).
-app.MapPut("/api/releases", async (AppReleaseDto body, AppDbContext db) =>
+app.MapPut("/api/releases", async (HttpRequest request, AppReleaseDto body, AppDbContext db) =>
 {
+    if (RejectWithoutReleaseToken(request) is { } rejected)
+        return rejected;
+
     var app = (body.App ?? "").Trim().ToLowerInvariant();
     if (app is not ("client" or "admin" or "admin-simple"))
         return Results.BadRequest(new { error = "app deve ser client, admin ou admin-simple" });

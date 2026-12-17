@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
@@ -16,6 +17,10 @@ public static class SilentInstallUpdate
     public const string DefaultReleaseAsset = "Install.exe";
     public const string DefaultServerUrl = "http://192.168.60.162:5050";
     public const string InstallPackageApiPath = "/api/releases/install-package";
+    public const string InstallPackageInfoApiPath = "/api/releases/install-package/info";
+
+    /// <summary>Metadados do Install.exe hospedado no server LAN.</summary>
+    public sealed record InstallPackageInfo(string Version, string Sha256);
 
     public static string InstallerDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
@@ -77,7 +82,66 @@ public static class SilentInstallUpdate
         if (!string.IsNullOrWhiteSpace(env))
             return env.Trim().TrimEnd('/');
 
+        // SYSTEM (tarefa/serviço): URL manual gravada pelo Client em ProgramData
+        var manual = TryReadMachineManualServerUrl();
+        if (!string.IsNullOrWhiteSpace(manual))
+            return manual.Trim().TrimEnd('/');
+
         return DefaultServerUrl;
+    }
+
+    private static string? TryReadMachineManualServerUrl()
+    {
+        try
+        {
+            var path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "ComunicadorInterno", "Client", "identity.json");
+            if (!File.Exists(path))
+                return null;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.TryGetProperty("ManualServerUrl", out var v) ? v.GetString() : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Versão + SHA256 do Install.exe no server LAN (null se indisponível).</summary>
+    public static async Task<InstallPackageInfo?> TryGetServerInstallInfoAsync(
+        string? serverUrl = null, CancellationToken ct = default)
+    {
+        try
+        {
+            var baseUrl = ResolveServerUrl(serverUrl);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var resp = await http.GetAsync(baseUrl + InstallPackageInfoApiPath, ct);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+            var info = await resp.Content.ReadFromJsonAsync<InstallPackageInfo>(cancellationToken: ct);
+            return info is null || string.IsNullOrWhiteSpace(info.Version) ? null : info;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Só baixa Install.exe (que roda como SYSTEM) do server configurado ou do repo GitHub oficial —
+    /// nunca de um packagePath arbitrário vindo da rede.
+    /// </summary>
+    public static bool IsTrustedPackageUrl(string? url, string? serverUrl = null)
+    {
+        if (!IsHttpUrl(url))
+            return false;
+        var u = url!.Trim();
+        var gh = $"https://github.com/{GitHubRepo}/releases/";
+        if (u.StartsWith(gh, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var server = ResolveServerUrl(serverUrl) + InstallPackageApiPath;
+        return string.Equals(u, server, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsHttpUrl(string? path)
@@ -93,7 +157,14 @@ public static class SilentInstallUpdate
     /// </summary>
     public static bool TryRefreshLocal(string? serverUrl = null, string? packageUrl = null)
     {
-        if (!string.IsNullOrWhiteSpace(packageUrl) && IsHttpUrl(packageUrl)
+        // Cache em ProgramData só é gravável por SYSTEM/Admin — como usuário sempre falhava em silêncio.
+        if (!QuietUpdateTask.IsProcessElevated())
+        {
+            AppFileLog.Info("Update", "TryRefreshLocal: sem privilégio — refresh fica com a tarefa SYSTEM");
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(packageUrl) && IsTrustedPackageUrl(packageUrl, serverUrl)
             && RefreshLocalFromUrl(packageUrl))
             return true;
 
@@ -113,9 +184,13 @@ public static class SilentInstallUpdate
 
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("ComunicadorInterno");
-            using var resp = http.GetAsync(url.Trim()).GetAwaiter().GetResult();
+            using var resp = http.GetAsync(url.Trim(), HttpCompletionOption.ResponseHeadersRead)
+                .GetAwaiter().GetResult();
             if (!resp.IsSuccessStatusCode)
+            {
+                AppFileLog.Warn("Update", $"refresh download HTTP {(int)resp.StatusCode} url={url}");
                 return false;
+            }
 
             EnsureInstallerDirAcl();
             var tmp = LocalInstallExePath + ".download";
@@ -125,18 +200,17 @@ public static class SilentInstallUpdate
                     resp.Content.CopyToAsync(fs).GetAwaiter().GetResult();
 
                 if (new FileInfo(tmp).Length < 1024)
+                {
+                    AppFileLog.Warn("Update", $"refresh download vazio url={url}");
                     return false;
+                }
 
                 if (!string.IsNullOrWhiteSpace(expectedSha256))
                 {
-                    try
+                    var got = FileSha256.ComputeFile(tmp);
+                    if (!string.Equals(got, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
                     {
-                        var got = FileSha256.ComputeFile(tmp);
-                        if (!string.Equals(got, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                            return false;
-                    }
-                    catch
-                    {
+                        AppFileLog.Error("Update", $"refresh sha256 inválido url={url} esperado={expectedSha256} obtido={got}");
                         return false;
                     }
                 }
@@ -154,6 +228,7 @@ public static class SilentInstallUpdate
                 }
 
                 ReplaceLocalInstallFile(tmp);
+                AppFileLog.Info("Update", $"refresh ok url={url}");
                 return File.Exists(LocalInstallExePath);
             }
             finally
@@ -161,8 +236,9 @@ public static class SilentInstallUpdate
                 try { File.Delete(tmp); } catch { /* ignore */ }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            AppFileLog.Warn("Update", $"refresh fail url={url}: {ex.Message}");
             return false;
         }
     }
@@ -204,7 +280,7 @@ public static class SilentInstallUpdate
     }
 
     /// <summary>Overwrite via rename — File.Copy direto falha se Install.exe local estiver em uso/ACL.</summary>
-    private static void ReplaceLocalInstallFile(string sourcePath)
+    public static void ReplaceLocalInstallFile(string sourcePath)
     {
         EnsureInstallerDirAcl();
         var dest = LocalInstallExePath;
@@ -258,14 +334,18 @@ public static class SilentInstallUpdate
     /// <param name="serverUrl">base HTTP do server (fallback)</param>
     public static bool TryStart(string app = "client", string? hintPackagePath = null, string? serverUrl = null)
     {
-        var packageUrl = IsHttpUrl(hintPackagePath) ? hintPackagePath : null;
-        TryRefreshLocal(serverUrl, packageUrl);
-
         var filter = QuietUpdateTask.NormalizeApp(
             string.IsNullOrWhiteSpace(app) ? "client" : app);
 
-        // Preferir tarefa SYSTEM (UAC só na 1ª instalação) — nunca prompt de user session.
-        QuietUpdateTask.Ensure(filter);
+        // Usuário só PEDE o update: a tarefa SYSTEM baixa (self-refresh), verifica e aplica.
+        // Elevated (Admin/SYSTEM) pode adiantar o refresh do cache.
+        if (QuietUpdateTask.IsProcessElevated())
+        {
+            var packageUrl = IsHttpUrl(hintPackagePath) ? hintPackagePath : null;
+            TryRefreshLocal(serverUrl, packageUrl);
+            QuietUpdateTask.EnsureAll();
+        }
+
         if (QuietUpdateTask.TryRun(filter))
             return true;
 

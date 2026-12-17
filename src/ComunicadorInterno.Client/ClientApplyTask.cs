@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.IO;
 using System.ServiceProcess;
+using System.Security.Cryptography;
 using System.Text;
+using ComunicadorInterno.Shared;
 
 namespace ComunicadorInterno.Client;
 
@@ -15,7 +17,8 @@ internal static class ClientApplyTask
 
     public static void Ensure(string exePath)
     {
-        if (string.IsNullOrWhiteSpace(exePath) || !OperatingSystem.IsWindows())
+        if (string.IsNullOrWhiteSpace(exePath) || !OperatingSystem.IsWindows()
+            || !QuietUpdateTask.IsProcessElevated())
             return;
 
         var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-apply-{Guid.NewGuid():N}.xml");
@@ -69,8 +72,21 @@ internal static class ClientApplyTask
                   </Actions>
                 </Task>
                 """;
+            // Rodava a cada minuto recriando a própria tarefa — só regrava se o XML mudou.
+            var stamp = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(xml)));
+            var stampPath = Path.Combine(ClientServiceConstants.InstallDir, "apply-task.sha256");
+            try
+            {
+                if (File.Exists(stampPath)
+                    && string.Equals(File.ReadAllText(stampPath).Trim(), stamp, StringComparison.OrdinalIgnoreCase)
+                    && DateTime.UtcNow - File.GetLastWriteTimeUtc(stampPath) < TimeSpan.FromHours(1))
+                    return;
+            }
+            catch { /* recria */ }
+
             File.WriteAllText(xmlPath, xml, Encoding.Unicode);
             RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
+            try { File.WriteAllText(stampPath, stamp); } catch { /* ignore */ }
         }
         catch
         {

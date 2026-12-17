@@ -18,44 +18,24 @@ internal static class ClientUpdateCheckTask
         if (!OperatingSystem.IsWindows())
             return;
 
-        // Canônico: QuietUpdateTask (Install.exe SYSTEM) — UAC só na 1ª instalação.
-        QuietUpdateTask.Ensure("client");
-
         var install = SilentInstallUpdate.LocalInstallExePath;
-        if (!File.Exists(install))
+        if (File.Exists(install))
         {
-            // Fallback legado: Client.exe --check-update se Install ainda não cacheado
-            var cmd = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
-                ? exePath
-                : ClientServiceConstants.InstalledExePath;
-            if (!File.Exists(cmd))
-                return;
-            EnsureLegacyCheckUpdateTask(cmd);
+            // Canônico: tarefa única SYSTEM (Install.exe --app all, com self-refresh).
+            // EnsureAll remove este alias legado.
+            QuietUpdateTask.EnsureAll(install);
             return;
         }
 
-        EnsureLegacyQuietInstallTask(install);
-    }
-
-    /// <summary>Mantém TN legado apontando para Install quiet (compat schtasks /Run antigos).</summary>
-    private static void EnsureLegacyQuietInstallTask(string installExe)
-    {
-        var xmlPath = Path.Combine(Path.GetTempPath(), $"ci-upd-{Guid.NewGuid():N}.xml");
-        try
-        {
-            var xml = QuietUpdateTask.BuildTaskXml("client", installExe)
-                .Replace(
-                    "Comunicador Interno — quiet update (client) sem UAC",
-                    "Comunicador Interno — update silencioso (Install HTTPS / sem UAC)");
-            File.WriteAllText(xmlPath, xml, Encoding.Unicode);
-            RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
-            QuietUpdateTask.AllowAuthenticatedUsersToRun(TaskName);
-        }
-        catch { /* best-effort */ }
-        finally
-        {
-            try { File.Delete(xmlPath); } catch { /* ignore */ }
-        }
+        // Sem Install.exe em cache: Client.exe --check-update como SYSTEM baixa o cache
+        // (TryRefreshLocal elevated) e cria a tarefa única no próximo tick.
+        var cmd = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
+            ? exePath
+            : ClientServiceConstants.InstalledExePath;
+        if (!File.Exists(cmd) || !QuietUpdateTask.IsProcessElevated())
+            return;
+        if (!QuietUpdateTask.TaskExists(TaskName))
+            EnsureLegacyCheckUpdateTask(cmd);
     }
 
     private static void EnsureLegacyCheckUpdateTask(string clientExe)
@@ -123,12 +103,11 @@ internal static class ClientUpdateCheckTask
 
     public static void RunNow(bool force = false)
     {
-        // Só schtasks — sem TryStart/UAC no user.
-        SilentInstallUpdate.TryRefreshLocal();
-        if (QuietUpdateTask.TryRun("client"))
+        // Só schtasks — a tarefa SYSTEM faz o self-refresh do Install.exe.
+        _ = force;
+        if (QuietUpdateTask.TryRun("all"))
             return;
         RunSchtasks($"/Run /TN \"{TaskName}\"");
-        _ = force; // force só garante refresh acima; elevação vem da tarefa SYSTEM
     }
 
     public static void Delete()

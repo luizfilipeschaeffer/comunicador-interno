@@ -76,6 +76,13 @@ function Register-AppReleases {
     )
     if (-not $ServerUrl) { return }
 
+    # Server exige token nos PUTs (COMUNICADOR_RELEASE_TOKEN do container).
+    $token = $env:COMUNICADOR_RELEASE_TOKEN
+    if (-not $token) {
+        Write-Warning "COMUNICADOR_RELEASE_TOKEN vazio — o server vai recusar o registro. Defina `$env:COMUNICADOR_RELEASE_TOKEN."
+    }
+    $headers = @{ 'X-Release-Token' = $token }
+
     # Todos os apps apontam para o mesmo Install.exe no GitHub; quiet filtra com --app.
     $map = @{
         client         = "ComunicadorInterno.Client.exe"
@@ -96,7 +103,7 @@ function Register-AppReleases {
             packageSha256 = $sha
         } | ConvertTo-Json
         try {
-            Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" `
+            Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" -Headers $headers `
                 -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 15 | Out-Null
             Write-Host "  release/$app → $Version ($PackageUrl)"
         }
@@ -117,9 +124,11 @@ function Register-AppReleases {
     if ($uploadSrc) {
         try {
             $mb = [math]::Round((Get-Item -LiteralPath $uploadSrc).Length / 1MB, 1)
-            Invoke-WebRequest -Method Put -Uri "$ServerUrl/api/releases/install-package" `
+            # Upload com versão = gatilho do update automático da frota (broadcast no server).
+            $uploadHeaders = @{ 'X-Release-Token' = $token; 'X-Release-Version' = $Version }
+            Invoke-WebRequest -Method Put -Uri "$ServerUrl/api/releases/install-package" -Headers $uploadHeaders `
                 -InFile $uploadSrc -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
-            Write-Host "  install-package → ${mb}MB no server (fallback)"
+            Write-Host "  install-package → ${mb}MB no server (frota notificada)"
         }
         catch {
             Write-Warning "Nao enviou Install.exe para $ServerUrl/api/releases/install-package : $($_.Exception.Message)"

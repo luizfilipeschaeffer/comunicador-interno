@@ -31,8 +31,8 @@ internal sealed class ClientSilentUpdater
             return;
         }
 
-        // Um caminho: refresh + schtasks SYSTEM (sem UAC). Sem segundo TryStart.
-        var quiet = SilentInstallUpdate.TryStart("client", update.PackagePath, _hub.ServerUrl);
+        // Usuário só dispara a tarefa SYSTEM (ela baixa/verifica/aplica). Sem download aqui.
+        var quiet = SilentInstallUpdate.TryStart("all", update.PackagePath, _hub.ServerUrl);
 
         if (!quiet)
         {
@@ -72,7 +72,8 @@ internal sealed class ClientSilentUpdater
         var gen = Interlocked.Increment(ref _finalizeGen);
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(90));
+            // self-refresh (download) + jitter do serviço + adiamento por alerta aberto (≤5 min)
+            await Task.Delay(TimeSpan.FromMinutes(8));
             if (gen != Volatile.Read(ref _finalizeGen))
                 return;
 

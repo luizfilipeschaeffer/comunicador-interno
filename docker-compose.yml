@@ -43,6 +43,10 @@ services:
       ASPNETCORE_URLS: ${ASPNETCORE_URLS:-http://0.0.0.0:5050}
       # host network → porta publicada no host (default 5433)
       COMUNICADOR_DATABASE_URL: ${COMUNICADOR_DATABASE_URL:-Host=127.0.0.1;Port=5433;Database=comunicador;Username=comunicador;Password=comunicador}
+      # Obrigatório para publicar releases (PUT /api/releases*): o mesmo valor vai no secret
+      # COMUNICADOR_RELEASE_TOKEN do GitHub Actions / variável de ambiente do publish.ps1.
+      # Sem ele o server recusa o registro (503) — e a frota não é avisada de versão nova.
+      COMUNICADOR_RELEASE_TOKEN: ${COMUNICADOR_RELEASE_TOKEN:-}
 
   # Reinicia o server todo dia às 3h (America/Sao_Paulo). Precisa do socket do Docker no host.
   stack-scheduler:
