@@ -39,7 +39,7 @@ function Publish-GitHubRelease {
     )
     $gh = Get-Command gh -ErrorAction SilentlyContinue
     if (-not $gh) {
-        Write-Warning "gh CLI nao encontrado — pulei GitHub Release. Instale: https://cli.github.com/"
+        Write-Warning "gh CLI nao encontrado - pulei GitHub Release. Instale: https://cli.github.com/"
         return $false
     }
 
@@ -49,9 +49,14 @@ function Publish-GitHubRelease {
         return $false
     }
 
+    # PS 5.1 + Stop transforma stderr de exe nativo em erro fatal.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & gh release view $Tag -R $githubRepo 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "Release $Tag ja existe — atualizando assets..."
+    $releaseExists = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $prevEap
+    if ($releaseExists) {
+        Write-Host "Release $Tag ja existe - atualizando assets..."
         & gh release upload $Tag @files -R $githubRepo --clobber
         Assert-LastExitCode "gh release upload $Tag"
     }
@@ -79,7 +84,7 @@ function Register-AppReleases {
     # Server exige token nos PUTs (COMUNICADOR_RELEASE_TOKEN do container).
     $token = $env:COMUNICADOR_RELEASE_TOKEN
     if (-not $token) {
-        Write-Warning "COMUNICADOR_RELEASE_TOKEN vazio — o server vai recusar o registro. Defina `$env:COMUNICADOR_RELEASE_TOKEN."
+        Write-Warning "COMUNICADOR_RELEASE_TOKEN vazio - o server vai recusar o registro. Defina `$env:COMUNICADOR_RELEASE_TOKEN."
     }
     $headers = @{ 'X-Release-Token' = $token }
 
@@ -105,7 +110,7 @@ function Register-AppReleases {
         try {
             Invoke-RestMethod -Method Put -Uri "$ServerUrl/api/releases" -Headers $headers `
                 -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 15 | Out-Null
-            Write-Host "  release/$app → $Version ($PackageUrl)"
+            Write-Host "  release/$app -> $Version ($PackageUrl)"
         }
         catch {
             Write-Warning "Nao registrou release/$app em $ServerUrl : $($_.Exception.Message)"
@@ -124,11 +129,11 @@ function Register-AppReleases {
     if ($uploadSrc) {
         try {
             $mb = [math]::Round((Get-Item -LiteralPath $uploadSrc).Length / 1MB, 1)
-            # Upload com versão = gatilho do update automático da frota (broadcast no server).
+            # Upload com versao = gatilho do update automatico da frota (broadcast no server).
             $uploadHeaders = @{ 'X-Release-Token' = $token; 'X-Release-Version' = $Version }
             Invoke-WebRequest -Method Put -Uri "$ServerUrl/api/releases/install-package" -Headers $uploadHeaders `
                 -InFile $uploadSrc -ContentType "application/octet-stream" -TimeoutSec 300 | Out-Null
-            Write-Host "  install-package → ${mb}MB no server (frota notificada)"
+            Write-Host "  install-package -> ${mb}MB no server (frota notificada)"
         }
         catch {
             Write-Warning "Nao enviou Install.exe para $ServerUrl/api/releases/install-package : $($_.Exception.Message)"

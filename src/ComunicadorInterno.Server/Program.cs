@@ -2,6 +2,7 @@ using ComunicadorInterno.Server.Data;
 using ComunicadorInterno.Server.Hubs;
 using ComunicadorInterno.Server.Services;
 using ComunicadorInterno.Shared;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
@@ -115,6 +116,10 @@ app.MapPut("/api/releases/install-package", async (HttpRequest request, IHubCont
 {
     if (RejectWithoutReleaseToken(request) is { } rejected)
         return rejected;
+
+    // Install.exe self-contained passa do limite padrão do Kestrel (30 MB).
+    if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } sizeLimit)
+        sizeLimit.MaxRequestBodySize = 512L * 1024 * 1024;
 
     var version = request.Headers["X-Release-Version"].ToString().Trim().TrimStart('v', 'V');
     if (string.IsNullOrWhiteSpace(version))
